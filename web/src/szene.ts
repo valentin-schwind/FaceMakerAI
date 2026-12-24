@@ -2,7 +2,7 @@
 
 import {
   CanvasTexture, Color, MeshBasicMaterial, DirectionalLight, DoubleSide, FrontSide, LinearSRGBColorSpace, Mesh, NoColorSpace, PerspectiveCamera,
-  Raycaster, Scene, ShaderMaterial, UniformsLib, UniformsUtils, Vector2, Vector3, WebGLRenderer, PCFShadowMap,
+  DepthTexture, Matrix4, NearestFilter, Raycaster, Scene, WebGLRenderTarget, ShaderMaterial, UniformsLib, UniformsUtils, Vector2, Vector3, WebGLRenderer, PCFShadowMap,
   SRGBColorSpace, Group, MeshStandardMaterial,
 } from "three";
 import { HAARFORM, TEILE, TEXTUREN, ebenen, gewichte, iris, makeup, ohneMakeup, type Ebene, type Teil } from "./gesicht";
@@ -13,12 +13,22 @@ import { FRAGMENT, TIEFE_FRAGMENT, TIEFE_VERTEX, VERTEX } from "./shader";
 export type Licht = "rechts" | "links" | "mitte";
 /** Ausschnitt beider Porträts. Weiter weg kommen Nase und Augen im KI-Bild zu schwach an. */
 export const FRONTAL: Blick = { drehung: 0, neigung: 0, bildwinkel: 7.4, hoehe: -8 };
+/**
+ * So weit lässt sich die Kamera zu jeder Seite drehen. Dahinter wirkt das projizierte KI-Gesicht verzerrt: Augen und
+ * Wangen kommen aus einem Bild von vorn.
+ */
+export const GRENZE = { drehung: 45, neigung: 30 };
+export const begrenze = (x: number, grenze: number) => Math.max(-grenze, Math.min(grenze, x));
 /** Seitenverhältnis der Porträts, Breite zu Höhe. */
 const FORMAT = 4 / 5;
 
 const ABSTAND = 1000;
 const GROESSE = 100;
 const RAD = Math.PI / 180;
+const NAH = 10;
+const FERN = 3000;
+/** Um wie viel das KI-Porträt höchstens heller sein darf als das 3D-Modell, wenn dessen Farbton angeglichen wird. */
+const TON_MAX = 2.5;
 const KOPF: Teil[] = ["face", "lashes", "eyes"];
 const FLAECHE: Record<Teil, number> = { face: 1000, lashes: 1000, eyes: 512, shirt: 1000 };
 
@@ -30,10 +40,16 @@ const MATERIAL: Record<Teil, { defines: Record<string, string>; relief?: string 
   shirt: { defines: { SPIEGELUNG: "0.0044", SCHAERFE: "25.0", METALL: "", RELIEF: "0.3" } },
 };
 
+function neueFlaeche(breite: number, hoehe: number): CanvasRenderingContext2D {
+  const f = document.createElement("canvas");
+  [f.width, f.height] = [breite, hoehe];
+  return f.getContext("2d")!;
+}
+
 export class Gesichtsszene {
   readonly renderer: WebGLRenderer;
   private readonly szene = new Scene();
-  private readonly kamera = new PerspectiveCamera(FRONTAL.bildwinkel, FORMAT, 10, 3000);
+  private readonly kamera = new PerspectiveCamera(FRONTAL.bildwinkel, FORMAT, NAH, FERN);
   private readonly sonne = new DirectionalLight(0xffffff, 1);
   private readonly hauptlicht = { value: new Vector3(300, 150, 500) };
   private readonly punktlicht = { value: new Vector3(-300, 100, 50) };
@@ -53,6 +69,17 @@ export class Gesichtsszene {
   /** Wird nach jedem sichtbaren Bild gerufen, mit dem Blick, der gerade zu sehen ist. */
   beiBild: ((blick: Readonly<Blick>) => void) | null = null;
   private ohneKopf = false;
+  /** Das KI-Porträt als Haut des 3D-Modells, siehe projiziere(). */
+  private readonly ki = {
+    kiMatrix: { value: new Matrix4() },
+    kiOrt: { value: new Vector3(0, 0, ABSTAND) },
+    kiAnteil: { value: 0 },
+    tKi: { value: null as CanvasTexture | null },
+    tKiTiefe: { value: null as DepthTexture | null },
+    tKiTon: { value: null as CanvasTexture | null },
+  };
+  private kiZiel = 0;
+  private kiTiefe: WebGLRenderTarget | null = null;
   private angefordert = false;
   private letzteZeit = 0;
 
@@ -127,6 +154,8 @@ export class Gesichtsszene {
   /** Kamera sanft auf einen neuen Blick führen. */
   blicke(ziel: Partial<Blick>): void {
     this.ziel = { ...this.ziel, ...ziel };
+    this.ziel.drehung = begrenze(this.ziel.drehung, GRENZE.drehung);
+    this.ziel.neigung = begrenze(this.ziel.neigung, GRENZE.neigung);
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) this.ist = { ...this.ziel };
     this.zeichneBald();
   }
@@ -168,8 +197,84 @@ export class Gesichtsszene {
     this.zeichneBald();
   }
 
+  /** Das 3D-Modell mit dem projizierten KI-Porträt zeigen statt mit seinen eigenen Farben. */
+  zeigeProjektion(ja: boolean): void {
+    if (this.kiZiel === Number(ja)) return;
+    this.kiZiel = Number(ja);
+    this.zeichneBald();
+  }
+
+  /**
+   * Wirft ein freigestelltes KI-Porträt aus seiner eigenen Kamera auf das 3D-Modell. So lässt es sich drehen, ohne
+   * neu gerechnet zu werden. Was im Porträt nicht zu sehen war, behält die Farben des 3D-Modells, im Ton angeglichen.
+   */
+  projiziere(portraet: HTMLCanvasElement, form: Werte, blick: Blick): void {
+    const { width: b, height: h } = portraet;
+    const { ki } = this;
+    this.mitWerten(form, () => {
+      this.renderer.setClearColor(0, 0);
+      this.rendere(b, h, blick, (kamera) => {
+        ki.tKiTon.value?.dispose();
+        ki.tKiTon.value = this.alsTextur(this.tonabstand(portraet));
+        ki.kiMatrix.value.multiplyMatrices(kamera.projectionMatrix, kamera.matrixWorldInverse);
+        ki.kiOrt.value.copy(kamera.position);
+        this.merkeTiefe(kamera, b, h);
+      });
+    });
+    ki.tKi.value?.dispose();
+    ki.tKi.value = this.alsTextur(portraet);
+    this.renderer.initTexture(ki.tKi.value); // sofort hochladen, die Fläche wird später neu bemalt
+    this.zeichne();
+  }
+
+  /** Was die Kamera des KI-Porträts als Vorderstes sieht. Alles dahinter war verdeckt. */
+  private merkeTiefe(kamera: PerspectiveCamera, b: number, h: number): void {
+    const r = this.renderer;
+    if (this.kiTiefe?.width !== b || this.kiTiefe.height !== h) {
+      this.kiTiefe?.dispose();
+      const tiefe = new DepthTexture(b, h);
+      tiefe.minFilter = tiefe.magFilter = NearestFilter;
+      this.kiTiefe = new WebGLRenderTarget(b, h, { depthTexture: tiefe });
+      this.ki.tKiTiefe.value = tiefe;
+    }
+    this.szene.overrideMaterial = this.nurVerdecken;
+    this.meshes.lashes.visible = false;
+    r.setRenderTarget(this.kiTiefe);
+    r.clear();
+    r.render(this.szene, kamera);
+    r.setRenderTarget(null);
+    this.meshes.lashes.visible = true;
+    this.szene.overrideMaterial = null;
+  }
+
+  /** Grob verwischtes Verhältnis der Farben von KI-Porträt und 3D-Modell, das gerade auf der Leinwand steht. */
+  private tonabstand(portraet: HTMLCanvasElement): HTMLCanvasElement {
+    const [b, h] = [64, 80];
+    const verwischt = (bild: HTMLCanvasElement) => {
+      const scharf = neueFlaeche(b, h);
+      scharf.drawImage(portraet, 0, 0, b, h);
+      scharf.globalCompositeOperation = "source-in"; // beide genau im selben Umriss vergleichen
+      scharf.drawImage(bild, 0, 0, b, h);
+      const weich = neueFlaeche(b, h);
+      weich.globalCompositeOperation = "destination-over";
+      for (const radius of [2, 6, 20]) { // nach außen immer gröber fortgesetzt
+        weich.filter = `blur(${radius}px)`;
+        weich.drawImage(scharf.canvas, 0, 0);
+      }
+      return weich;
+    };
+    const ziel = verwischt(portraet);
+    const farben = ziel.getImageData(0, 0, b, h);
+    const modell = verwischt(this.renderer.domElement).getImageData(0, 0, b, h).data;
+    for (let i = 0; i < modell.length; i++) {
+      farben.data[i] = i % 4 === 3 ? 255 : (255 / TON_MAX) * ((farben.data[i] + 8) / (modell[i] + 8));
+    }
+    ziel.putImageData(farben, 0, 0);
+    return ziel.canvas;
+  }
+
   /** Porträt und Tiefenkarte in fester Breite, als Vorlage für das Bildmodell oder zum Speichern. */
-  aufnahme(breite: number, blick: Blick, hintergrund: number | null, mitTiefe: boolean) {
+  aufnahme(breite: number, blick: Blick, hintergrund: number | null, mitTiefe: boolean, mitKi = false) {
     const r = this.renderer;
     let bild = "";
     let tiefe = "";
@@ -182,7 +287,7 @@ export class Gesichtsszene {
       r.render(this.szene, kamera);
       this.szene.overrideMaterial = null;
       tiefe = r.domElement.toDataURL("image/png");
-    });
+    }, mitKi);
     this.zeichne();
     return { bild, tiefe };
   }
@@ -306,17 +411,23 @@ export class Gesichtsszene {
     }
   }
 
-  private rendere(breite: number, hoehe: number, blick: Blick, danach: (kamera: PerspectiveCamera) => void): void {
+  private rendere(
+    breite: number, hoehe: number, blick: Blick, danach: (kamera: PerspectiveCamera) => void,
+    mitKi = false,
+  ): void {
     const r = this.renderer;
     const alteGroesse = r.getSize(new Vector2());
     const altesVerhaeltnis = r.getPixelRatio();
     const kamera = this.kamera.clone();
     kamera.aspect = breite / hoehe;
     this.stelleKamera(kamera, blick);
+    const kiAnteil = this.ki.kiAnteil.value;
+    this.ki.kiAnteil.value = Number(mitKi); // Vorlagen zeigen immer das reine 3D-Modell
     r.setPixelRatio(1);
     r.setSize(breite, hoehe, false);
     r.render(this.szene, kamera);
     danach(kamera);
+    this.ki.kiAnteil.value = kiAnteil;
     r.setClearColor(0, 0);
     r.setPixelRatio(altesVerhaeltnis);
     r.setSize(alteGroesse.x, alteGroesse.y, false);
@@ -379,7 +490,7 @@ export class Gesichtsszene {
     const material = new ShaderMaterial({
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
-      defines: m.defines,
+      defines: { ...m.defines, KI_NAH: NAH.toFixed(1), KI_FERN: FERN.toFixed(1), KI_TON_MAX: TON_MAX.toFixed(1) },
       lights: true,
       transparent: durchsichtig,
       side: durchsichtig ? DoubleSide : FrontSide,
@@ -387,6 +498,7 @@ export class Gesichtsszene {
     });
     material.uniforms.tFarbe = { value: this.texturen[teil] };
     material.uniforms.tRelief = { value: relief };
+    Object.assign(material.uniforms, this.ki);
     material.uniforms.hauptlicht = this.hauptlicht;
     material.uniforms.punktlicht = this.punktlicht;
 
@@ -440,6 +552,13 @@ export class Gesichtsszene {
 
   private naehere(anteil: number): boolean {
     let unterwegs = false;
+    const ki = this.ki.kiAnteil;
+    const fehlt = this.kiZiel - ki.value;
+    if (Math.abs(fehlt) < 0.01) ki.value = this.kiZiel;
+    else {
+      ki.value += fehlt * anteil;
+      unterwegs = true;
+    }
     for (const k of ["drehung", "neigung", "bildwinkel", "hoehe"] as const) {
       const rest = this.ziel[k] - this.ist[k];
       if (Math.abs(rest) < 0.01) this.ist[k] = this.ziel[k];

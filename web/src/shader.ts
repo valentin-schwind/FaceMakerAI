@@ -12,6 +12,10 @@ export const VERTEX = /* glsl */ `
 varying vec2 vUv;
 varying vec3 vNormale;
 varying vec3 vBlick;
+uniform mat4 kiMatrix;
+uniform vec3 kiOrt;
+varying vec4 vKi;
+varying float vZugewandt;
 void main() {
   vUv = uv;
   #include <beginnormal_vertex>
@@ -22,6 +26,9 @@ void main() {
   #include <shadowmap_vertex>
   vNormale = transformedNormal;
   vBlick = -mvPosition.xyz;
+  vec4 welt = modelMatrix * vec4(position, 1.0);
+  vKi = kiMatrix * welt;
+  vZugewandt = dot(normalize(normal), normalize(kiOrt - welt.xyz)); // der Kopf selbst ist nie gedreht
 }`;
 
 export const FRAGMENT = /* glsl */ `
@@ -37,6 +44,30 @@ uniform vec3 punktlicht;
 varying vec2 vUv;
 varying vec3 vNormale;
 varying vec3 vBlick;
+
+// Das KI-Porträt, aus seiner eigenen Kamera auf das Modell geworfen.
+uniform sampler2D tKi;
+uniform sampler2D tKiTiefe;
+uniform sampler2D tKiTon;
+uniform float kiAnteil;
+varying vec4 vKi;
+varying float vZugewandt;
+
+/** Wie gut war diese Stelle im KI-Porträt zu sehen? 0 heißt verdeckt, abgewandt oder außerhalb. */
+float kiGewicht(vec2 ort) {
+  float frei = 0.0;
+  vec2 schritt = 1.5 / vec2(textureSize(tKiTiefe, 0));
+  for (int x = -2; x <= 2; x++) for (int y = -2; y <= 2; y++) {
+    float d = texture2D(tKiTiefe, ort + vec2(x, y) * schritt).r;
+    float vorn = KI_NAH * KI_FERN / (KI_FERN - d * (KI_FERN - KI_NAH));
+    frei += 1.0 - smoothstep(2.0, 5.0, vKi.w - vorn);
+  }
+  float w = smoothstep(0.35, 0.95, frei / 25.0);
+  #ifndef DOUBLE_SIDED
+    w *= smoothstep(0.25, 0.6, vZugewandt);
+  #endif
+  return w;
+}
 
 const float HAUPT = 0.81;
 const float PUNKT = 0.16;
@@ -117,7 +148,19 @@ void main() {
   #endif
 
   float schatten = 1.0 - 0.07 * (1.0 - getShadowMask());
-  gl_FragColor = vec4(sqrt(farbe) * schatten, textur.a);
+  vec4 bild = vec4(sqrt(farbe) * schatten, textur.a);
+  if (kiAnteil > 0.0) {
+    vec2 ort = vKi.xy / vKi.w * 0.5 + 0.5;
+    vec4 ki = texture2D(tKi, ort);
+    float w = kiGewicht(ort) * smoothstep(0.5, 1.0, ki.a);
+    #ifdef DOUBLE_SIDED
+      bild.a *= 1.0 - w * kiAnteil; // die Wimpern sind im KI-Porträt schon drauf
+    #else
+      vec3 angeglichen = bild.rgb * texture2D(tKiTon, ort).rgb * KI_TON_MAX;
+      bild.rgb = mix(bild.rgb, mix(angeglichen, ki.rgb, w), kiAnteil);
+    #endif
+  }
+  gl_FragColor = bild;
 }`;
 
 /** Tiefenkarte für das Bildmodell: nah ist weiß, der Hintergrund schwarz. */

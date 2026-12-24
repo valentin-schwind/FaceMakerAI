@@ -4,7 +4,7 @@ import { ohneMakeup } from "./gesicht";
 import { HILFE, reglerTitel } from "./hilfe";
 import { KiGesicht, type Stand, type Status, type Zustand } from "./ki";
 import { alsLink, ausLink, pruefeWerte, REGLER_NACH_NAME, standardwerte, zufallswerte, type Blick, type Gruppe, type Werte } from "./regler";
-import { FRONTAL, Gesichtsszene, type Licht } from "./szene";
+import { begrenze, FRONTAL, Gesichtsszene, GRENZE, type Licht } from "./szene";
 import { aktuelleSprache, istSchluessel, setzeSprache, text, type Schluessel } from "./texte";
 import { Verlauf } from "./verlauf";
 
@@ -15,7 +15,7 @@ let werte: Werte = ausLink(location.hash.slice(1)) ?? standardwerte();
 let seed = 7;
 /** Welches Gesicht in der Mitte steht, solange nichts bewegt wird. */
 let zeigtKi = true;
-/** Blick, den die Person selbst eingestellt hat. Das KI-Gesicht zeigt immer diesen. */
+/** Blick, den die Person selbst eingestellt hat. Dorthin kehrt die Kamera nach jedem Regler zurück. */
 let eigenerBlick: Blick = { ...FRONTAL };
 let kameraFolgt = true;
 let kiZustand: [Zustand, Status | null] | null = null;
@@ -125,57 +125,73 @@ async function starte(): Promise<void> {
     return;
   }
 
-  /** Das KI-Gesicht dreht sich mit, behält aber seinen Ausschnitt. */
-  const kiBlick = (): Blick => ({
-    ...FRONTAL, drehung: Math.round(eigenerBlick.drehung), neigung: Math.round(eigenerBlick.neigung),
-  });
-
+  /** Alles, was die Form und das Aussehen ohne Schminke bestimmt. Gleich heißt: Das KI-Gesicht passt zu den Reglern. */
+  const formVon = (w: Werte) => alsLink(ohneMakeup(w));
   let kiNummer = 0;
   /** Das ganze KI-Porträt mit Hintergrund, zum Sichern. In der Mitte liegt eine freigestellte Kopie. */
   const kiFlaeche = document.createElement("canvas").getContext("2d")!;
   const kiAuflage = $<HTMLCanvasElement>("ki-bild").getContext("2d")!;
+  let zieht = false;
   const zeichneKi = () => {
     if (!kiBild) return;
     const { bild, stand } = kiBild;
     [kiFlaeche.canvas.width, kiFlaeche.canvas.height] = [bild.width, bild.height];
     kiFlaeche.drawImage(bild, 0, 0);
-    szene.faerbe(kiFlaeche, stand.werte, werte, stand.blick);
+    szene.faerbe(kiFlaeche, stand.werte, werte, FRONTAL);
     [kiAuflage.canvas.width, kiAuflage.canvas.height] = [bild.width, bild.height];
     kiAuflage.drawImage(kiFlaeche.canvas, 0, 0);
-    szene.stelleFrei(kiAuflage, stand.werte, stand.blick);
+    szene.stelleFrei(kiAuflage, stand.werte, FRONTAL);
+    projektionVeraltet = true;
   };
+  /** Zu welcher Form das KI-Gesicht gehört, das gerade auf dem 3D-Modell liegt. */
+  let projizierteForm = "";
+  let projektionVeraltet = false;
+  let kopfVerdeckt = false;
 
+  const vonVorn = (b: Readonly<Blick>) => Math.abs(b.drehung) < 0.6 && Math.abs(b.neigung) < 0.6
+    && Math.abs(b.hoehe - FRONTAL.hoehe) < 0.3;
   const verbirgKopf = () => { // erst, wenn das KI-Gesicht ganz eingeblendet ist
-    if (getComputedStyle(kiAuflage.canvas).opacity === "1") szene.zeigeKopf(false);
-    else kopfuhr = window.setTimeout(verbirgKopf, 60);
+    if (getComputedStyle(kiAuflage.canvas).opacity === "1") {
+      kopfVerdeckt = true;
+      szene.zeigeKopf(false);
+      szene.zeichneBald();
+    } else kopfuhr = window.setTimeout(verbirgKopf, 60);
   };
-  /** Das KI-Gesicht ist nur zu sehen, wenn es zu Reglern und Blick passt. Sonst steht dort das 3D-Modell. */
+  /**
+   * Das KI-Gesicht wird immer von vorn gerechnet. Von vorn liegt es als Bild vor dem 3D-Modell, beim Drehen ist es auf
+   * das 3D-Modell projiziert und braucht kein neues Bild. Solange jemand einen Regler bewegt, steht dort das 3D-Modell in eigenen Farben.
+   */
   const legeAuf = (blick: Readonly<Blick>) => {
-    const passt = !!kiBild && kiZustand?.[0] === "aktuell"
-      && Math.abs(blick.drehung - kiBild.stand.blick.drehung) < 0.6
-      && Math.abs(blick.neigung - kiBild.stand.blick.neigung) < 0.6
-      && Math.abs(blick.hoehe - kiBild.stand.blick.hoehe) < 0.3;
+    const form = formVon(werte);
+    const gleicheForm = !!kiBild && formVon(kiBild.stand.werte) === form;
+    const passt = !!kiBild && gleicheForm && kiZustand?.[0] === "aktuell"
+      && vonVorn(blick);
     const sichtbar = zeigtKi && passt;
     if (sichtbar !== kiAuflage.canvas.classList.contains("sichtbar")) {
       kiAuflage.canvas.classList.toggle("sichtbar", sichtbar);
       clearTimeout(kopfuhr);
+      kopfVerdeckt = false;
       if (sichtbar) verbirgKopf();
       else szene.zeigeKopf(true);
     }
+    szene.zeigeProjektion(zeigtKi && !zieht && projizierteForm === form);
     const weite = (grad: number) => Math.tan((grad * Math.PI) / 360);
     kiAuflage.canvas.style.setProperty("--zoom", String(weite(FRONTAL.bildwinkel) / weite(blick.bildwinkel)));
+    // Ein neues Bild blendet über dem alten ein und kommt erst danach auf das Modell. Sonst würde es springen.
+    if (kiBild && gleicheForm && projektionVeraltet && !zieht && (!sichtbar || kopfVerdeckt)) {
+      projektionVeraltet = false;
+      projizierteForm = form;
+      szene.projiziere(kiAuflage.canvas, werte, FRONTAL);
+    }
   };
   szene.beiBild = legeAuf;
 
   const ki = new KiGesicht({
-    schluessel: () => `${alsLink(ohneMakeup(werte))} ${seed} ${kiBlick().drehung} ${kiBlick().neigung}`,
-    vorlage: () => {
-      const blick = kiBlick();
-      return {
-        auftrag: { ...szene.vorlage(512, werte, blick, HINTERGRUND), werte, seed },
-        stand: { werte, blick },
-      };
-    },
+    schluessel: () => `${formVon(werte)} ${seed}`,
+    vorlage: () => ({
+      auftrag: { ...szene.vorlage(512, werte, FRONTAL, HINTERGRUND), werte, seed },
+      stand: { werte },
+    }),
     zeige: async (blob, stand) => {
       const nummer = ++kiNummer;
       const bild = await createImageBitmap(blob);
@@ -219,7 +235,6 @@ async function starte(): Promise<void> {
     blickuhr = window.setTimeout(() => szene.blicke(eigenerBlick), nach);
   };
 
-  let zieht = false;
   const feld = new Bedienfeld($("felder"), $("gruppen"), {
     bewegt: (name, wert) => {
       werte = { ...werte, [name]: wert };
@@ -227,6 +242,7 @@ async function starte(): Promise<void> {
     },
     fertig: () => {
       zieht = false;
+      szene.zeichneBald();
       merke();
       zurueckZumBlick(900);
     },
@@ -294,7 +310,9 @@ async function starte(): Promise<void> {
   });
   menue.addEventListener("click", (e) => { if (e.target instanceof HTMLButtonElement) menue.hidePopover(); });
   $("als-bild").onclick = () => speichere(szene.aufnahme(2048, eigenerBlick, null, false).bild, "gesicht.png");
-  $("als-ki-bild").onclick = () => speichere(kiFlaeche.canvas.toDataURL("image/png"), "ki-gesicht.png");
+  $("als-ki-bild").onclick = () => speichere(vonVorn(eigenerBlick)
+    ? kiFlaeche.canvas.toDataURL("image/png")
+    : szene.aufnahme(1024, { ...eigenerBlick, bildwinkel: FRONTAL.bildwinkel }, HINTERGRUND, false, true).bild, "ki-gesicht.png");
   $("als-glb").onclick = async () =>
     speichere(new Blob([await szene.alsGlb()], { type: "model/gltf-binary" }), "gesicht.glb");
   $("als-werte").onclick = () =>
@@ -351,9 +369,7 @@ async function starte(): Promise<void> {
     clearTimeout(blickuhr);
     eigenerBlick = { ...eigenerBlick, ...b };
     szene.blicke(eigenerBlick);
-    ki.geaendert();
   };
-  const begrenze = (x: number, g: number) => Math.max(-g, Math.min(g, x));
   $("frontal").onclick = () => stelleBlick(FRONTAL);
   $("person").onclick = () => {
     seed = Math.floor(Math.random() * 2 ** 31);
@@ -373,13 +389,11 @@ async function starte(): Promise<void> {
     if (!griff.gezogen && Math.hypot(dx, dy) < 5) return;
     griff.gezogen = true;
     stelleBlick({
-      drehung: begrenze(griff.blick.drehung - dx * 0.35, 90),
-      neigung: begrenze(griff.blick.neigung + dy * 0.2, 30),
+      drehung: begrenze(griff.blick.drehung - dx * 0.35, GRENZE.drehung),
+      neigung: begrenze(griff.blick.neigung + dy * 0.2, GRENZE.neigung),
     });
   });
   leinwand.addEventListener("pointerup", (e) => {
-    // Auf ganze Grad, denn für diese wird das KI-Gesicht gerechnet. So liegt es genau auf dem 3D-Modell.
-    if (griff?.gezogen) stelleBlick({ drehung: Math.round(eigenerBlick.drehung), neigung: Math.round(eigenerBlick.neigung) });
     if (griff && !griff.gezogen) {
       const r = leinwand.getBoundingClientRect();
       const gruppe = szene.gruppeBei(
@@ -395,10 +409,10 @@ async function starte(): Promise<void> {
   }, { passive: false });
   leinwand.addEventListener("keydown", (e) => {
     const schritt: Record<string, Partial<Blick>> = {
-      ArrowLeft: { drehung: begrenze(eigenerBlick.drehung - 5, 90) },
-      ArrowRight: { drehung: begrenze(eigenerBlick.drehung + 5, 90) },
-      ArrowUp: { neigung: begrenze(eigenerBlick.neigung + 5, 30) },
-      ArrowDown: { neigung: begrenze(eigenerBlick.neigung - 5, 30) },
+      ArrowLeft: { drehung: begrenze(eigenerBlick.drehung - 5, GRENZE.drehung) },
+      ArrowRight: { drehung: begrenze(eigenerBlick.drehung + 5, GRENZE.drehung) },
+      ArrowUp: { neigung: begrenze(eigenerBlick.neigung + 5, GRENZE.neigung) },
+      ArrowDown: { neigung: begrenze(eigenerBlick.neigung - 5, GRENZE.neigung) },
     };
     if (!schritt[e.key]) return;
     e.preventDefault();

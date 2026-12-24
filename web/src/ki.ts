@@ -5,8 +5,6 @@
  * So läuft es mit einer schnellen Grafikkarte beim Ziehen mit und staut sich auf einem langsamen Rechner nicht.
  */
 
-import type { Blick } from "./regler";
-
 export interface Vorlage {
   bild: string;
   tiefe: string;
@@ -19,7 +17,6 @@ export interface Vorlage {
 /** Wovon das Bild gemacht wurde. */
 export interface Stand {
   werte: Record<string, number>;
-  blick: Blick;
 }
 
 export type Zustand = "getrennt" | "laedt" | "defekt" | "rechnet" | "aktuell" | "fehler";

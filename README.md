@@ -1,11 +1,11 @@
 # FaceMakerAI
 
 Nachfolger von [FaceMaker](https://github.com/valentin-schwind/facemaker): Gesichter mit 37 Reglern gestalten,
-links als 3D-Modell, rechts daneben als realistisches KI-Gesicht zu denselben Werten.
+als 3D-Modell und als realistisches KI-Gesicht zu denselben Werten.
 
 - **3D-Modell:** läuft komplett im Browser und reagiert sofort. Form und Aussehen entsprechen dem alten FaceMaker.
 - **KI-Gesicht:** kommt vom Bildserver (`server/`). Er braucht für flüssiges Arbeiten eine Grafikkarte. Ohne ihn läuft
-  die Seite trotzdem, nur das rechte Porträt bleibt leer.
+  die Seite trotzdem, es bleibt dann beim 3D-Modell.
 
 ## Starten
 
@@ -65,6 +65,11 @@ wie im 3D-Modell und übernehmen neben dunkler Haut auch dessen Farbton und Kont
 
 In der Mitte liegt das KI-Bild freigestellt genau auf dem 3D-Gesicht. Sobald man etwas ändert, kommt das 3D-Modell zum
 Vorschein, und es bleibt, bis das neue KI-Bild fertig ist.
+
+Gerechnet wird das KI-Gesicht immer von vorn. Beim Drehen wirft die Seite es aus dieser Kamera auf das 3D-Modell
+(`projiziere` in `web/src/szene.ts`), dafür braucht es kein neues Bild. Stellen, die von vorn nicht zu sehen sind,
+behalten die Farben des 3D-Modells, an den Ton des KI-Bildes angeglichen. Die Kamera dreht sich höchstens 45 Grad zur
+Seite und 30 Grad nach oben und unten, dahinter wirken Augen und Wangen verzerrt.
 
 ### Unterschiede zum alten FaceMaker
 
