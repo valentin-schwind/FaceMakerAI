@@ -10,6 +10,8 @@ export interface Vorlage {
   tiefe: string;
   /** Haarmaske, weiß auf schwarz. */
   haare: string;
+  /** Dasselbe für den Pullover. */
+  stoff: string;
   werte: Record<string, number>;
   seed: number;
 }

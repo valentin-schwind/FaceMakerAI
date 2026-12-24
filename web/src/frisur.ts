@@ -472,7 +472,7 @@ export class Frisur {
     const locker = Float32Array.from({ length: PUNKTE }, (_, i) => buendel * weich(0.04, 0.9 - 0.5 * straehnen, i / (PUNKTE - 1)));
     const schmal = Float32Array.from({ length: PUNKTE }, (_, i) => {
       const t = i / (PUNKTE - 1);
-      return (0.45 + 0.55 * weich(0, 0.35, t)) * (1 - 0.85 * weich(0.6, 1, t));
+      return (0.45 + 0.55 * weich(0, 0.35, t)) * (1 - 0.55 * weich(0.75, 1, t));
     });
     // Läuft beim Ziehen eines Reglers für 200.000 Punkte je Bild. Deshalb einzelne Zahlen statt Listen und Hilfsfunktionen.
     for (let nr = 0; nr < STRAEHNEN; nr++) {

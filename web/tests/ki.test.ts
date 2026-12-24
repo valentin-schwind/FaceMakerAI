@@ -11,7 +11,7 @@ function aufbau(dauer = 0.3) {
     schluessel: () => u.wert,
     vorlage: () => {
       u.gesendet.push(u.wert);
-      return { auftrag: { bild: u.wert, tiefe: "", haare: "", werte: {}, seed: 1 }, stand: { werte: {} } };
+      return { auftrag: { bild: u.wert, tiefe: "", haare: "", stoff: "", werte: {}, seed: 1 }, stand: { werte: {} } };
     },
     zeige: (b) => gezeigt.push(b.type),
     melde: (z) => zustaende.push(z),

@@ -100,6 +100,7 @@ float kiFrei(sampler2D tiefe, vec2 ort, float abstand) {
 /**
  * Verhältnis der Farben von KI-Porträt und 3D-Modell an dieser Stelle, leicht verwischt. Darin stecken auch die Schatten
  * des Porträts, so bleiben sie dort erhalten, wo das 3D-Modell übernimmt. Felder: Haut, Haare, Stoff, Hals.
+ * Im Alphakanal steht, wie dicht das Feld dort bedeckt ist.
  */
 vec3 kiTon(sampler2D ton, vec2 ort, float feld) {
   return texture2D(ton, vec2(ort.x, (clamp(ort.y, 0.01, 0.99) + feld) / 4.0)).rgb;
@@ -139,9 +140,18 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
     // Neue Farben von Haut, Haaren, Augen oder Schminke gleich auf das Porträt übertragen, bis ein neues kommt.
     vec3 vorher = texture2D(alteFarbe, vUv).rgb;
     #ifdef HAAR
-      // Zwischen losen Haaren zeigt das Porträt Hintergrund oder Stoff. Was viel heller ist als erwartet, ist kein Haar.
-      vec3 zuHell = ki.rgb - min(modell * vorher / max(farbe, 0.02) * t, 1.0);
-      w *= 1.0 - smoothstep(0.1, 0.22, min(zuHell.r, min(zuHell.g, zuHell.b)));
+      // Zwischen losen Haaren zeigt das Porträt Hintergrund oder Stoff. Was viel heller oder kühler ist als erwartet, ist
+      // kein Haar. Am Rand und an den Spitzen, wo die Haare nicht dicht liegen, gilt das strenger.
+      // Die Nachbarn zählen mit, sonst bliebe um jede Lücke ein heller Ring stehen.
+      vec2 nah = 2.0 / 512.0 * vec2(1.0, 0.8);
+      vec3 hell = ki.rgb;
+      for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) hell = max(hell, texture2D(portraet, ort + vec2(x, y) * nah).rgb);
+      vec3 erwartet = min(modell * vorher / max(farbe, 0.02) * t, 1.0);
+      vec3 zuHell = hell - erwartet;
+      float lose = 1.0 - smoothstep(0.6, 0.95, texture2D(ton, vec2(ort.x, (clamp(ort.y, 0.01, 0.99) + 1.0) / 4.0)).a);
+      float dicht = mix(0.07, 0.25, smoothstep(0.08, 0.3, erwartet.r)); // helles Haar glänzt stärker
+      w *= 1.0 - smoothstep(mix(dicht, 0.03, lose), mix(dicht + 0.1, 0.1, lose), min(zuHell.r, min(zuHell.g, zuHell.b)));
+      w *= 1.0 - lose * smoothstep(0.04, 0.1, zuHell.b - zuHell.r);
     #endif
     vec3 heller = ki.rgb + (farbe - vorher) * min(modell / (farbe + 0.05), 1.2) * t;
     vec3 dunkler = ki.rgb * farbe / max(vorher, 0.01);

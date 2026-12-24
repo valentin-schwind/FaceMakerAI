@@ -30,6 +30,7 @@ class Auftrag(BaseModel):
     bild: Annotated[str, Field(max_length=MAX_BILD)]
     tiefe: Annotated[str, Field(max_length=MAX_BILD)]
     haare: Annotated[str | None, Field(max_length=MAX_BILD)] = None  # Haarmaske, weiß auf schwarz
+    stoff: Annotated[str | None, Field(max_length=MAX_BILD)] = None  # dasselbe für den Pullover
     werte: Annotated[dict[str, Annotated[float, Field(ge=0, le=1)]], Field(max_length=64)]
     seed: Annotated[int, Field(ge=0, le=2**32 - 1)] = 7
 
@@ -89,9 +90,10 @@ def baue_app(lade: Callable = lade_modell, seite: Path = SEITE) -> FastAPI:
             raise HTTPException(503, "Bildmodell noch nicht bereit")
         bild, tiefe = lies_bild(auftrag.bild), lies_bild(auftrag.tiefe)
         haare = lies_bild(auftrag.haare) if auftrag.haare else None
+        stoff = lies_bild(auftrag.stoff) if auftrag.stoff else None
         with sperre:  # die Grafikkarte rechnet ein Bild nach dem anderen
             start = time.perf_counter()
-            ergebnis = modell.erzeuge(bild, tiefe, auftrag.werte, auftrag.seed, haare)
+            ergebnis = modell.erzeuge(bild, tiefe, auftrag.werte, auftrag.seed, haare, stoff)
             zustand["dauer"] = round(time.perf_counter() - start, 2)
         puffer = io.BytesIO()
         ergebnis.save(puffer, "WEBP", quality=92)

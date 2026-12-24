@@ -142,7 +142,7 @@ class Bildmodell:
     @torch.inference_mode()
     def erzeuge(
         self, bild: Image.Image, tiefe: Image.Image, werte: dict[str, float],
-        seed: int | None = None, haare: Image.Image | None = None,
+        seed: int | None = None, haare: Image.Image | None = None, stoff: Image.Image | None = None,
     ) -> Image.Image:
         e = self.einstellungen
         # Das Modell rechnet in Achtelbildern, mit Vielfachen von 64 bleibt es auf der sicheren Seite.
@@ -172,4 +172,6 @@ class Bildmodell:
             # Offenes Haar füllt viel vom Bild und gerät dem Modell sonst oft rötlich.
             offen = 0.7 * min(1.0, 4 * werte.get("hairLength", 0))
             ki = angleichen.haare(ki, rendering, haare.resize(groesse, Image.Resampling.LANCZOS), dunkel, offen)
+        if stoff is not None:
+            ki = angleichen.stoff(ki, rendering, stoff.resize(groesse, Image.Resampling.LANCZOS))
         return ki

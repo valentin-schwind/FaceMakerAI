@@ -111,6 +111,7 @@ export class Gesichtsszene {
   private readonly nurFarbe = new MeshBasicMaterial({ map: this.farbtextur, transparent: true });
   private readonly nurVerdecken = new MeshBasicMaterial({ colorWrite: false, side: DoubleSide });
   private readonly nurWeiss = new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide });
+  private readonly nurSchwarz = new MeshBasicMaterial({ color: 0, side: DoubleSide });
   private readonly frisur: Frisur;
   /** Wie viel Haar die Kopfhaut an einer Texturstelle trägt, von 0 bis 1. */
   private haardeckung: (u: number, v: number) => number = () => 0;
@@ -354,11 +355,13 @@ export class Gesichtsszene {
     const ziel = new Uint16Array(4 * b * h * 4);
     const felder: [Uint8ClampedArray, number][] = [[teile, 1], [teile, 0], [teile, 2], [hals, 1]];
     felder.forEach(([maske, kanal], feld) => {
-      const gewicht = (i: number) => (ki[4 * i + 3] * maske[4 * i + kanal]) / 255 ** 2;
+      const anteil = (i: number) => (ki[4 * i + 3] * maske[4 * i + kanal]) / 255 ** 2;
+      // Zwischen losen Haaren liegt Hintergrund und auf dem Stoff liegen Haare. Ihre Farbe kommt aus den reinen Stellen.
+      const gewicht = feld === 1 || feld === 2 ? (i: number) => anteil(i) ** 3 : anteil;
       const [a, c] = [verwische(ki, gewicht, b, h), verwische(eigen, gewicht, b, h)];
       for (let y = 0; y < h; y++) for (let i = 0; i < 4 * b; i++) {
         const von = 4 * b * y + i;
-        ziel[4 * b * (feld * h + h - 1 - y) + i] = DataUtils.toHalfFloat((a[von] + 6) / (c[von] + 6)); // Texturen zählen von unten
+        ziel[4 * b * (feld * h + h - 1 - y) + i] = DataUtils.toHalfFloat(i % 4 < 3 ? (a[von] + 6) / (c[von] + 6) : a[von]); // Texturen zählen von unten
       }
     });
     const textur = new DataTexture(ziel, b, 4 * h, RGBAFormat, HalfFloatType);
@@ -390,6 +393,7 @@ export class Gesichtsszene {
   vorlage(breite: number, werte: Werte, blick: Blick, hintergrund: number) {
     return this.mitWerten(ohneMakeup(werte), () => ({
       haare: this.haarmaske(breite, blick),
+      stoff: this.stoffmaske(breite, blick),
       ...this.aufnahme(breite, blick, hintergrund, true),
     }));
   }
@@ -411,10 +415,21 @@ export class Gesichtsszene {
     return maske;
   }
 
+  /** Wo der Pullover zu sehen ist, weiß auf schwarz. */
+  private stoffmaske(breite: number, blick: Blick): string {
+    let maske = "";
+    this.renderer.setClearColor(0, 1);
+    this.nurTeil("shirt", (f, kante) => {
+      f.fillStyle = "#fff";
+      f.fillRect(0, 0, kante, kante);
+    }, breite, breite / FORMAT, blick, () => { maske = this.renderer.domElement.toDataURL("image/png"); }, this.nurSchwarz, this.nurSchwarz);
+    return maske;
+  }
+
   /** Rendert einen Teil flach in selbst gemalten Farben. Die übrigen sind unsichtbar, verdecken aber, was hinter ihnen liegt. */
   private nurTeil(
     teil: Teil, bemale: (f: CanvasRenderingContext2D, kante: number) => void,
-    breite: number, hoehe: number, blick: Blick, danach: () => void, haar = this.nurVerdecken,
+    breite: number, hoehe: number, blick: Blick, danach: () => void, haar = this.nurVerdecken, rest = this.nurVerdecken,
   ): void {
     const f = this.farbflaeche;
     f.globalAlpha = 1;
@@ -423,7 +438,7 @@ export class Gesichtsszene {
     bemale(f, f.canvas.width);
     this.farbtextur.needsUpdate = true;
     const alte = TEILE.map((t) => this.meshes[t].material);
-    for (const t of TEILE) this.meshes[t].material = t === teil ? this.nurFarbe : t === "hair" ? haar : this.nurVerdecken;
+    for (const t of TEILE) this.meshes[t].material = t === teil ? this.nurFarbe : t === "hair" ? haar : rest;
     this.meshes.lashes.visible = false;
     this.rendere(breite, hoehe, blick, danach);
     this.meshes.lashes.visible = true;

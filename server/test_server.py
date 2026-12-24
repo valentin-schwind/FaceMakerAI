@@ -15,7 +15,7 @@ from bildmodell import AUGEN, GESCHLECHT, HAARE, HAUT, LAENGEN, beschreibungen, 
 class Attrappe:
     name = "Attrappe"
 
-    def erzeuge(self, bild, tiefe, werte, seed, haare):
+    def erzeuge(self, bild, tiefe, werte, seed, haare, stoff):
         self.letzte = (bild.size, tiefe.size, werte, seed)
         return bild
 
@@ -53,7 +53,7 @@ def test_erzeugt_ein_bild_und_liefert_die_seite(aufbau):
 
 
 @pytest.mark.parametrize("aenderung", [
-    {"bild": "kein Bild"}, {"tiefe": als_text(1025)}, {"haare": "kein Bild"}, {"werte": {"noseWidth": 2}}, {"seed": -1},
+    {"bild": "kein Bild"}, {"tiefe": als_text(1025)}, {"haare": "kein Bild"}, {"stoff": "kein Bild"}, {"werte": {"noseWidth": 2}}, {"seed": -1},
 ])
 def test_weist_unbrauchbares_ab(aufbau, aenderung):
     auftrag = {"bild": als_text(), "tiefe": als_text(), "werte": {}, "seed": 1} | aenderung
@@ -110,6 +110,15 @@ def test_haare_folgen_dem_rendering():
     assert mit[0] - mit[2] < ohne[0] - ohne[2] - 10  # auf Wunsch auch im Farbton
     oben, _ = oben_unten(dunkel, hell, maske, 0)  # nie aufhellen
     assert np.abs(oben - (60, 40, 30)).max() <= 2
+
+
+def test_pullover_behaelt_die_farbe_des_renderings():
+    maske = Image.new("L", (64, 64), 0)
+    maske.paste(255, (0, 32, 64, 64))
+    beige, grau = (Image.new("RGB", (64, 64), f) for f in ((205, 190, 175), (140, 140, 142)))
+    ergebnis = np.array(angleichen.stoff(beige, grau, maske)).astype(int)
+    assert np.abs(ergebnis[55, 32] - (140, 140, 142)).max() <= 2
+    assert np.abs(ergebnis[5, 32] - (205, 190, 175)).max() <= 2
 
 
 def test_verzerren_bewegt_nur_die_gewuenschten_punkte():
