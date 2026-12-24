@@ -63,13 +63,12 @@ dem 3D-Modell darüber. Make-up wirkt so ohne neues Bild. Sehr schmale und breit
 zurück. Der Server verschiebt die Lippen deshalb danach auf ihre Stelle im 3D-Modell. Haare werden höchstens so hell
 wie im 3D-Modell und übernehmen neben dunkler Haut auch dessen Farbton und Kontrast.
 
-In der Mitte liegt das KI-Bild freigestellt genau auf dem 3D-Gesicht. Sobald man etwas ändert, kommt das 3D-Modell zum
-Vorschein, und es bleibt, bis das neue KI-Bild fertig ist.
-
-Gerechnet wird das KI-Gesicht immer von vorn. Beim Drehen wirft die Seite es aus dieser Kamera auf das 3D-Modell
-(`projiziere` in `web/src/szene.ts`), dafür braucht es kein neues Bild. Stellen, die von vorn nicht zu sehen sind,
-behalten die Farben des 3D-Modells, an den Ton des KI-Bildes angeglichen. Die Kamera dreht sich höchstens 45 Grad zur
-Seite und 30 Grad nach oben und unten, dahinter wirken Augen und Wangen verzerrt.
+In der Mitte liegt das KI-Bild wie eine Haut auf dem 3D-Modell (`projiziere` in `web/src/szene.ts`). Gerechnet wird es
+immer von vorn, die Seite wirft es aus dieser Kamera auf das Modell. Dort haftet es: Beim Drehen und Verformen geht es
+mit, neue Farben werden darauf übertragen, und das nächste KI-Bild blendet weich darüber. Hals und Stellen, die von vorn
+nur schräg oder gar nicht zu sehen sind, behalten beim Drehen die Farben des 3D-Modells, an den Ton des KI-Bildes
+angeglichen. Die Kamera dreht sich höchstens 45 Grad zur Seite und 30 Grad nach oben und unten, dahinter wirken die
+Augen verzerrt.
 
 ### Unterschiede zum alten FaceMaker
 

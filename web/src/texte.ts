@@ -34,7 +34,6 @@ const TEXTE = {
     de: "3D-Gesicht. Ziehen dreht, das Mausrad zoomt, ein Klick öffnet die passenden Regler.",
     en: "3D face. Drag to rotate, scroll to zoom, click to open the matching sliders.",
   },
-  kiAlt: { de: "Realistisches Gesicht zu den eingestellten Reglerwerten", en: "Realistic face for the current slider values" },
   kiRechnet: { de: "Erzeuge AI-Avatar …", en: "Generating AI avatar …" },
   kiLaedt: { de: "Das KI-Modell wird geladen. Beim ersten Start dauert das einige Minuten.",
     en: "The AI model is loading. On first start this takes a few minutes." },
@@ -56,8 +55,8 @@ const TEXTE = {
     en: "Drag in the picture to rotate the head and scroll to zoom. Click a spot on the face to find its sliders. Groups can be moved by their title.",
   },
   anleitung3: {
-    de: "In der Mitte liegt das KI-Gesicht genau auf dem 3D-Modell. Während du etwas änderst, siehst du das 3D-Modell, danach das neue KI-Gesicht. Unten schaltest du zwischen beiden um.",
-    en: "The AI face sits exactly on top of the 3D model. While you change something you see the 3D model, then the new AI face. Switch between them at the bottom.",
+    de: "In der Mitte liegt das KI-Gesicht wie eine Haut auf dem 3D-Modell. Während du etwas änderst, geht es mit, danach ersetzt es ein neu berechnetes. Unten schaltest du zwischen KI-Gesicht und 3D-Modell um.",
+    en: "The AI face covers the 3D model like a skin. It follows while you change something, then a newly computed face replaces it. Switch between the AI face and the 3D model at the bottom.",
   },
   linkKopiert: { de: "Link kopiert", en: "Link copied" },
   linkManuell: { de: "Kopieren nicht erlaubt, der Link steht in der Adresszeile", en: "Copying not allowed, the link is in the address bar" },

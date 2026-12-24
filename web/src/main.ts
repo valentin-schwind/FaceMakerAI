@@ -23,7 +23,6 @@ let kiZustand: [Zustand, Status | null] | null = null;
 let kiBild: { bild: ImageBitmap; stand: Stand } | null = null;
 let meldungsuhr = 0;
 let blickuhr = 0;
-let kopfuhr = 0;
 
 const leinwand = $<HTMLCanvasElement>("gesicht");
 const verlauf = new Verlauf<Werte>(werte, (a, b) => alsLink(a) === alsLink(b));
@@ -57,7 +56,6 @@ function beschrifte(): void {
   }
   leinwand.setAttribute("aria-label", text("ansicht"));
   leinwand.title = text("ansicht");
-  $("ki-bild").setAttribute("aria-label", text("kiAlt"));
   const andere = aktuelleSprache() === "de" ? "en" : "de";
   $("sprache").textContent = andere === "en" ? "English" : "Deutsch";
   $("sprache").lang = andere;
@@ -125,69 +123,28 @@ async function starte(): Promise<void> {
     return;
   }
 
-  /** Alles, was die Form und das Aussehen ohne Schminke bestimmt. Gleich heißt: Das KI-Gesicht passt zu den Reglern. */
-  const formVon = (w: Werte) => alsLink(ohneMakeup(w));
   let kiNummer = 0;
-  /** Das ganze KI-Porträt mit Hintergrund, zum Sichern. In der Mitte liegt eine freigestellte Kopie. */
+  /** Das ganze KI-Porträt mit Hintergrund, zum Sichern. Auf dem 3D-Modell liegt eine freigestellte Kopie. */
   const kiFlaeche = document.createElement("canvas").getContext("2d")!;
-  const kiAuflage = $<HTMLCanvasElement>("ki-bild").getContext("2d")!;
-  let zieht = false;
+  const kiAuflage = document.createElement("canvas").getContext("2d")!;
+  const schminke = (w: Werte) => ({ eyeColor: w.eyeColor, eyeShadow: w.eyeShadow, lipStick: w.lipStick, rouge: w.rouge });
+  let geschminkt = "";
   const zeichneKi = () => {
     if (!kiBild) return;
     const { bild, stand } = kiBild;
-    [kiFlaeche.canvas.width, kiFlaeche.canvas.height] = [bild.width, bild.height];
+    for (const { canvas } of [kiFlaeche, kiAuflage]) [canvas.width, canvas.height] = [bild.width, bild.height];
     kiFlaeche.drawImage(bild, 0, 0);
     szene.faerbe(kiFlaeche, stand.werte, werte, FRONTAL);
-    [kiAuflage.canvas.width, kiAuflage.canvas.height] = [bild.width, bild.height];
     kiAuflage.drawImage(kiFlaeche.canvas, 0, 0);
     szene.stelleFrei(kiAuflage, stand.werte, FRONTAL);
-    projektionVeraltet = true;
+    szene.projiziere(kiAuflage.canvas, { ...stand.werte, ...schminke(werte) });
+    szene.zeigeProjektion(zeigtKi);
+    geschminkt = JSON.stringify(schminke(werte));
   };
-  /** Zu welcher Form das KI-Gesicht gehört, das gerade auf dem 3D-Modell liegt. */
-  let projizierteForm = "";
-  let projektionVeraltet = false;
-  let kopfVerdeckt = false;
-
-  const vonVorn = (b: Readonly<Blick>) => Math.abs(b.drehung) < 0.6 && Math.abs(b.neigung) < 0.6
-    && Math.abs(b.hoehe - FRONTAL.hoehe) < 0.3;
-  const verbirgKopf = () => { // erst, wenn das KI-Gesicht ganz eingeblendet ist
-    if (getComputedStyle(kiAuflage.canvas).opacity === "1") {
-      kopfVerdeckt = true;
-      szene.zeigeKopf(false);
-      szene.zeichneBald();
-    } else kopfuhr = window.setTimeout(verbirgKopf, 60);
-  };
-  /**
-   * Das KI-Gesicht wird immer von vorn gerechnet. Von vorn liegt es als Bild vor dem 3D-Modell, beim Drehen ist es auf
-   * das 3D-Modell projiziert und braucht kein neues Bild. Solange jemand einen Regler bewegt, steht dort das 3D-Modell in eigenen Farben.
-   */
-  const legeAuf = (blick: Readonly<Blick>) => {
-    const form = formVon(werte);
-    const gleicheForm = !!kiBild && formVon(kiBild.stand.werte) === form;
-    const passt = !!kiBild && gleicheForm && kiZustand?.[0] === "aktuell"
-      && vonVorn(blick);
-    const sichtbar = zeigtKi && passt;
-    if (sichtbar !== kiAuflage.canvas.classList.contains("sichtbar")) {
-      kiAuflage.canvas.classList.toggle("sichtbar", sichtbar);
-      clearTimeout(kopfuhr);
-      kopfVerdeckt = false;
-      if (sichtbar) verbirgKopf();
-      else szene.zeigeKopf(true);
-    }
-    szene.zeigeProjektion(zeigtKi && !zieht && projizierteForm === form);
-    const weite = (grad: number) => Math.tan((grad * Math.PI) / 360);
-    kiAuflage.canvas.style.setProperty("--zoom", String(weite(FRONTAL.bildwinkel) / weite(blick.bildwinkel)));
-    // Ein neues Bild blendet über dem alten ein und kommt erst danach auf das Modell. Sonst würde es springen.
-    if (kiBild && gleicheForm && projektionVeraltet && !zieht && (!sichtbar || kopfVerdeckt)) {
-      projektionVeraltet = false;
-      projizierteForm = form;
-      szene.projiziere(kiAuflage.canvas, werte, FRONTAL);
-    }
-  };
-  szene.beiBild = legeAuf;
+  const vonVorn = (b: Readonly<Blick>) => Math.abs(b.drehung) < 0.6 && Math.abs(b.neigung) < 0.6;
 
   const ki = new KiGesicht({
-    schluessel: () => `${formVon(werte)} ${seed}`,
+    schluessel: () => `${alsLink(ohneMakeup(werte))} ${seed}`,
     vorlage: () => ({
       auftrag: { ...szene.vorlage(512, werte, FRONTAL, HINTERGRUND), werte, seed },
       stand: { werte },
@@ -199,12 +156,10 @@ async function starte(): Promise<void> {
       kiBild?.bild.close();
       kiBild = { bild, stand };
       zeichneKi();
-      szene.zeichneBald();
     },
     melde: (zustand, status) => {
       kiZustand = [zustand, status];
       zeigeKiZustand();
-      szene.zeichneBald();
     },
   });
 
@@ -215,13 +170,14 @@ async function starte(): Promise<void> {
     requestAnimationFrame(() => {
       geplant = false;
       szene.setzeWerte(werte);
-      zeichneKi(); // Make-up und Augenfarbe wirken sofort, ohne neues Bild
       ki.geaendert();
     });
   };
 
   const merke = () => {
     verlauf.merke(werte);
+    // Beim Ziehen färbt die Szene das KI-Gesicht selbst um. Danach kommt die Schminke richtig ins Bild, auch zum Sichern.
+    if (kiBild && geschminkt !== JSON.stringify(schminke(werte))) zeichneKi();
     $<HTMLButtonElement>("zurueck").disabled = !verlauf.kannZurueck;
     $<HTMLButtonElement>("vor").disabled = !verlauf.kannVor;
     try {
@@ -235,6 +191,7 @@ async function starte(): Promise<void> {
     blickuhr = window.setTimeout(() => szene.blicke(eigenerBlick), nach);
   };
 
+  let zieht = false;
   const feld = new Bedienfeld($("felder"), $("gruppen"), {
     bewegt: (name, wert) => {
       werte = { ...werte, [name]: wert };
@@ -242,7 +199,6 @@ async function starte(): Promise<void> {
     },
     fertig: () => {
       zieht = false;
-      szene.zeichneBald();
       merke();
       zurueckZumBlick(900);
     },
@@ -251,7 +207,7 @@ async function starte(): Promise<void> {
       clearTimeout(blickuhr);
       if (kameraFolgt) szene.blicke(regler.blick);
     },
-    // Wie im alten FaceMaker schaut die Kamera schon beim Darüberfahren hin. Beim KI-Gesicht würde es dabei flackern.
+    // Wie im alten FaceMaker schaut die Kamera schon beim Darüberfahren hin. Beim KI-Gesicht erst beim Anfassen, das ist ruhiger.
     ueber: (regler) => {
       if (zieht || !kameraFolgt || (zeigtKi && kiZustand?.[1]?.bereit)) return;
       if (!regler) return zurueckZumBlick(600);
@@ -295,7 +251,7 @@ async function starte(): Promise<void> {
   const zeige = (ki: boolean) => {
     zeigtKi = ki;
     zeigeKiZustand();
-    szene.zeichneBald();
+    szene.zeigeProjektion(ki && !!kiBild);
   };
   $("zeige-ki").onclick = () => zeige(true);
   $("zeige-modell").onclick = () => zeige(false);

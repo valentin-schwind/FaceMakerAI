@@ -67,9 +67,37 @@ export class Netz {
     g.setAttribute("position", new BufferAttribute(new Float32Array(a.ecken * 3), 3));
     g.setAttribute("normal", new BufferAttribute(new Float32Array(a.ecken * 3), 3));
     g.setAttribute("uv", new BufferAttribute(new Float32Array(daten, a.uv, a.ecken * 2), 2));
+    // Wie bei der Aufnahme des KI-Bildes, siehe Gesichtsszene.projiziere(). 0 gehört zum neuen, 1 zum vorigen.
+    for (const n of ["kiPunkt0", "kiPunkt1", "kiNormale0", "kiNormale1"]) {
+      g.setAttribute(n, new BufferAttribute(new Float32Array(a.ecken * 3), 3));
+    }
+    g.setAttribute("hals", new BufferAttribute(Float32Array.from(this.eckpunkt, (e) => this.halsanteil(e)), 1));
     // Feste Hülle: Die Verformungen bleiben klein, neu berechnen lohnt sich nicht.
     g.boundingSphere = new Sphere(new Vector3(0, -0.4, 0), 4);
     this.verforme(new Map());
+  }
+
+  /** 0 im Gesicht, 1 am Hals, dazwischen weich. Die Grenze läuft unter dem Kiefer vom Kinn zum Ohr. */
+  private halsanteil(punkt: number): number {
+    if (this.teil !== "face") return 0;
+    const [, y, z] = this.basis.subarray(punkt * 3, punkt * 3 + 3);
+    const dahinter = (-33 * (z + 0.2) - 25 * (y + 0.55)) / 41.4;
+    const t = Math.max(0, Math.min(1, (dahinter + 0.02) / 0.08));
+    return t * t * (3 - 2 * t);
+  }
+
+  /** Merkt sich die jetzige Form als die des neuen KI-Bildes. Die letzte wird zur vorigen. */
+  merkeForm(): void {
+    const g = this.geometrie;
+    const kopiere = (von: string, nach: string) => {
+      const ziel = g.getAttribute(nach) as BufferAttribute;
+      ziel.array.set(g.getAttribute(von).array);
+      ziel.needsUpdate = true;
+    };
+    kopiere("kiPunkt0", "kiPunkt1");
+    kopiere("kiNormale0", "kiNormale1");
+    kopiere("position", "kiPunkt0");
+    kopiere("normal", "kiNormale0");
   }
 
   verforme(gewichte: Map<string, number>): void {
