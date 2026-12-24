@@ -63,6 +63,9 @@ dem 3D-Modell darüber. Make-up wirkt so ohne neues Bild. Sehr schmale und breit
 zurück. Der Server verschiebt die Lippen deshalb danach auf ihre Stelle im 3D-Modell. Haare werden höchstens so hell
 wie im 3D-Modell und übernehmen neben dunkler Haut auch dessen Farbton und Kontrast.
 
+In der Mitte liegt das KI-Bild freigestellt genau auf dem 3D-Gesicht. Sobald man etwas ändert, kommt das 3D-Modell zum
+Vorschein, und es bleibt, bis das neue KI-Bild fertig ist.
+
 ### Unterschiede zum alten FaceMaker
 
 - Die Schattierung folgt der Verformung. Früher blieb sie bei jeder Form die des Durchschnittsgesichts.
@@ -73,5 +76,5 @@ Die Reglerwerte heißen wie im alten Datensatz und haben denselben Bereich von 0
 
 ## Herkunft
 
-Modelle und Texturen stammen aus dem alten FaceMaker (GPL v2). Die Schrift Schibsted Grotesk steht unter der SIL Open
+Modelle und Texturen stammen aus dem alten FaceMaker (GPL v2). Die Schrift Open Sans steht unter der SIL Open
 Font License, das Bildmodell unter der CreativeML OpenRAIL-M.

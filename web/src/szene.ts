@@ -49,6 +49,8 @@ export class Gesichtsszene {
   private readonly farbtextur = this.alsTextur(this.farbflaeche.canvas);
   private readonly nurFarbe = new MeshBasicMaterial({ map: this.farbtextur, transparent: true });
   private readonly nurVerdecken = new MeshBasicMaterial({ colorWrite: false });
+  /** Wird nach jedem sichtbaren Bild gerufen, mit dem Blick, der gerade zu sehen ist. */
+  beiBild: ((blick: Readonly<Blick>) => void) | null = null;
   private angefordert = false;
   private letzteZeit = 0;
 
@@ -152,6 +154,7 @@ export class Gesichtsszene {
   zeichne(): void {
     this.stelleKamera(this.kamera, this.ist);
     this.renderer.render(this.szene, this.kamera);
+    this.beiBild?.(this.ist);
   }
 
   /** Porträt und Tiefenkarte in fester Breite, als Vorlage für das Bildmodell oder zum Speichern. */
@@ -244,6 +247,38 @@ export class Gesichtsszene {
       auflegen("eyes", iris(farben), null, "color", 0.75);
       const schminke = makeup(farben).filter((e) => e.deckkraft > 0.001);
       if (schminke.length) auflegen("face", schminke, "#fff", "multiply", 1);
+    });
+    this.zeichne();
+  }
+
+  /**
+   * Stellt ein fertiges KI-Porträt frei, damit es genau auf dem 3D-Gesicht der Bühne liegen kann. Zu den Rändern
+   * hin blendet es aus, dort geht der Pullover in den des 3D-Modells über.
+   */
+  stelleFrei(ziel: CanvasRenderingContext2D, form: Werte, blick: Blick): void {
+    const { width: b, height: h } = ziel.canvas;
+    const px = b / 512;
+    this.mitWerten(form, () => {
+      this.renderer.setClearColor(0, 0);
+      this.rendere(b, h, blick, () => {
+        ziel.save();
+        ziel.globalCompositeOperation = "destination-in";
+        ziel.filter = `blur(${0.8 * px}px)`;
+        // Viermal versetzt geschnitten wird der Umriss etwas enger, sonst bliebe ein heller Saum vom Hintergrund.
+        for (const [x, y] of [[2, 0], [-2, 0], [0, 2], [0, -1]]) {
+          ziel.drawImage(this.renderer.domElement, x * px, y * px);
+        }
+        ziel.filter = "none";
+        const blende = (x: number, y: number, stufen: [number, string][]) => {
+          const verlauf = ziel.createLinearGradient(0, 0, x, y);
+          for (const [ort, farbe] of stufen) verlauf.addColorStop(ort, farbe);
+          ziel.fillStyle = verlauf;
+          ziel.fillRect(0, 0, b, h);
+        };
+        blende(b, 0, [[0, "#0000"], [0.12, "#000"], [0.88, "#000"], [1, "#0000"]]);
+        blende(0, h, [[0.95, "#000"], [1, "#0000"]]);
+        ziel.restore();
+      });
     });
     this.zeichne();
   }
@@ -384,8 +419,8 @@ export class Gesichtsszene {
     const n = b.neigung * RAD;
     kamera.position.set(
       ABSTAND * Math.sin(d) * Math.cos(n), ABSTAND * Math.sin(n), ABSTAND * Math.cos(d) * Math.cos(n));
-    // Der Bildwinkel gilt für die Breite.
-    const halb = Math.tan((b.bildwinkel * RAD) / 2) / kamera.aspect;
+    // Der Bildwinkel gilt für die Breite des Porträts. Eine breitere Bühne zeigt links und rechts mehr.
+    const halb = Math.tan((b.bildwinkel * RAD) / 2) / Math.min(kamera.aspect, FORMAT);
     kamera.fov = (2 * Math.atan(halb)) / RAD;
     kamera.lookAt(0, b.hoehe, 0);
     kamera.updateProjectionMatrix();

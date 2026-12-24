@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { ANORDNUNG } from "../src/bedienfeld";
+import { HILFE } from "../src/hilfe";
 import { ebenen, gewichte, TEILE, TEXTUREN } from "../src/gesicht";
 import { baueNetze } from "../src/modelle";
 import { alsLink, ausLink, pruefeWerte, REGLER, standardwerte, zufallswerte, zwischenStufen } from "../src/regler";
@@ -13,6 +15,14 @@ describe("Regler", () => {
   it("sind die 37 des alten FaceMaker", () => {
     expect(REGLER).toHaveLength(37);
     expect(new Set(REGLER.map((r) => r.name)).size).toBe(37);
+  });
+
+  it("stehen alle einmal im Bedienfeld und in der Hilfe, in ihrer Gruppe", () => {
+    const soll = REGLER.map((r) => `${r.gruppe} ${r.name}`).sort();
+    const feld = Object.values(ANORDNUNG).flat().flatMap(([g, namen]) => namen.map((n) => `${g} ${n}`));
+    const hilfe = Object.entries(HILFE).flatMap(([g, h]) => Object.keys(h.regler).map((n) => `${g} ${n}`));
+    expect(feld.sort()).toEqual(soll);
+    expect(hilfe.sort()).toEqual(soll);
   });
 
   it("haben für jede Form ein Morphziel im Modell", () => {

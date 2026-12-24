@@ -1,8 +1,9 @@
-import "@fontsource-variable/schibsted-grotesk";
+import "@fontsource-variable/open-sans";
 import { Bedienfeld } from "./bedienfeld";
 import { ohneMakeup } from "./gesicht";
+import { HILFE, reglerTitel } from "./hilfe";
 import { KiGesicht, type Stand, type Status, type Zustand } from "./ki";
-import { alsLink, ausLink, pruefeWerte, REGLER_NACH_NAME, standardwerte, zufallswerte, type Blick, type Werte } from "./regler";
+import { alsLink, ausLink, pruefeWerte, REGLER_NACH_NAME, standardwerte, zufallswerte, type Blick, type Gruppe, type Werte } from "./regler";
 import { FRONTAL, Gesichtsszene, type Licht } from "./szene";
 import { aktuelleSprache, istSchluessel, setzeSprache, text, type Schluessel } from "./texte";
 import { Verlauf } from "./verlauf";
@@ -12,6 +13,8 @@ const HINTERGRUND = 0x9a9a9a;
 
 let werte: Werte = ausLink(location.hash.slice(1)) ?? standardwerte();
 let seed = 7;
+/** Welches Gesicht in der Mitte steht, solange nichts bewegt wird. */
+let zeigtKi = true;
 /** Blick, den die Person selbst eingestellt hat. Das KI-Gesicht zeigt immer diesen. */
 let eigenerBlick: Blick = { ...FRONTAL };
 let kameraFolgt = true;
@@ -51,9 +54,6 @@ function beschrifte(): void {
       e.setAttribute("aria-label", e.title);
     }
   }
-  $("kamera").title = text("kameraTipp");
-  $("person").title = text("personTipp");
-  $("regler").setAttribute("aria-label", text("regler"));
   leinwand.setAttribute("aria-label", text("ansicht"));
   leinwand.title = text("ansicht");
   $("ki-bild").setAttribute("aria-label", text("kiAlt"));
@@ -63,22 +63,42 @@ function beschrifte(): void {
   zeigeKiZustand();
 }
 
+function erklaere(titel: string, absaetze: (string | Node)[][]): void {
+  $("kasten-titel").textContent = titel;
+  $("kasten-text").replaceChildren(...absaetze.map((teile) => {
+    const p = document.createElement("p");
+    p.append(...teile);
+    return p;
+  }));
+  $<HTMLDialogElement>("kasten").showModal();
+}
+
+function erklaereGruppe(gruppe: Gruppe): void {
+  const s = aktuelleSprache();
+  const { titel, einleitung, regler } = HILFE[gruppe];
+  erklaere(titel[s], [
+    ...(einleitung ? [[einleitung[s]]] : []),
+    ...Object.entries(regler).map(([name, was]) => {
+      const fett = document.createElement("b");
+      fett.textContent = reglerTitel(name)[s];
+      return [fett, ` ${was[s]}`];
+    }),
+  ]);
+}
+
 function zeigeKiZustand(): void {
+  $("zeige-ki").setAttribute("aria-pressed", String(zeigtKi));
+  $("zeige-modell").setAttribute("aria-pressed", String(!zeigtKi));
   if (!kiZustand) return;
-  const [zustand, status] = kiZustand;
-  const hinweis = { getrennt: "kiFehlt", laedt: "kiLaedt", defekt: "kiDefekt" } as const;
-  const h = $("ki-hinweis");
-  const ohneModell = zustand in hinweis;
-  h.hidden = !ohneModell;
-  h.textContent = ohneModell ? text(hinweis[zustand as keyof typeof hinweis]) : "";
-  $("ki-bild").hidden = ohneModell || !kiBild;
-  $("person").hidden = ohneModell;
-  $("portraet-ki").dataset.zustand = zustand;
-  const dauer = status?.dauer?.toLocaleString(aktuelleSprache(), { maximumFractionDigits: 1 });
-  $("ki-status").textContent =
-    zustand === "rechnet" ? text("kiRechnet")
-    : zustand === "aktuell" ? (dauer ? `${dauer} s` : text("kiAktuell"))
-    : zustand === "fehler" ? text("kiFehler") : "";
+  const [zustand] = kiZustand;
+  const ohneModell = zustand === "getrennt" || zustand === "laedt" || zustand === "defekt";
+  const meldung = {
+    getrennt: "kiFehlt", laedt: "kiLaedt", defekt: "kiDefekt", fehler: "kiFehler", rechnet: "kiRechnet", aktuell: null,
+  } as const;
+  const k = meldung[zustand];
+  $("ki-status").textContent = zeigtKi && k ? text(k) : "";
+  $("buehne").dataset.ki = zustand;
+  $<HTMLButtonElement>("person").disabled = ohneModell;
   $<HTMLButtonElement>("als-ki-bild").disabled = zustand !== "aktuell";
 }
 
@@ -110,14 +130,31 @@ async function starte(): Promise<void> {
   });
 
   let kiNummer = 0;
-  const kiFlaeche = $<HTMLCanvasElement>("ki-bild").getContext("2d")!;
+  /** Das ganze KI-Porträt mit Hintergrund, zum Sichern. In der Mitte liegt eine freigestellte Kopie. */
+  const kiFlaeche = document.createElement("canvas").getContext("2d")!;
+  const kiAuflage = $<HTMLCanvasElement>("ki-bild").getContext("2d")!;
   const zeichneKi = () => {
     if (!kiBild) return;
     const { bild, stand } = kiBild;
     [kiFlaeche.canvas.width, kiFlaeche.canvas.height] = [bild.width, bild.height];
     kiFlaeche.drawImage(bild, 0, 0);
     szene.faerbe(kiFlaeche, stand.werte, werte, stand.blick);
+    [kiAuflage.canvas.width, kiAuflage.canvas.height] = [bild.width, bild.height];
+    kiAuflage.drawImage(kiFlaeche.canvas, 0, 0);
+    szene.stelleFrei(kiAuflage, stand.werte, stand.blick);
   };
+
+  /** Das KI-Gesicht ist nur zu sehen, wenn es zu Reglern und Blick passt. Sonst steht dort das 3D-Modell. */
+  const legeAuf = (blick: Readonly<Blick>) => {
+    const passt = !!kiBild && kiZustand?.[0] === "aktuell"
+      && Math.abs(blick.drehung - kiBild.stand.blick.drehung) < 0.6
+      && Math.abs(blick.neigung - kiBild.stand.blick.neigung) < 0.6
+      && Math.abs(blick.hoehe - kiBild.stand.blick.hoehe) < 0.3;
+    kiAuflage.canvas.classList.toggle("sichtbar", zeigtKi && passt);
+    const weite = (grad: number) => Math.tan((grad * Math.PI) / 360);
+    kiAuflage.canvas.style.setProperty("--zoom", String(weite(FRONTAL.bildwinkel) / weite(blick.bildwinkel)));
+  };
+  szene.beiBild = legeAuf;
 
   const ki = new KiGesicht({
     schluessel: () => `${alsLink(ohneMakeup(werte))} ${seed} ${kiBlick().drehung} ${kiBlick().neigung}`,
@@ -135,11 +172,12 @@ async function starte(): Promise<void> {
       kiBild?.bild.close();
       kiBild = { bild, stand };
       zeichneKi();
-      zeigeKiZustand();
+      szene.zeichneBald();
     },
     melde: (zustand, status) => {
       kiZustand = [zustand, status];
       zeigeKiZustand();
+      szene.zeichneBald();
     },
   });
 
@@ -170,19 +208,30 @@ async function starte(): Promise<void> {
     blickuhr = window.setTimeout(() => szene.blicke(eigenerBlick), nach);
   };
 
-  const feld = new Bedienfeld($("regler"), $("gruppen"), {
+  let zieht = false;
+  const feld = new Bedienfeld($("felder"), $("gruppen"), {
     bewegt: (name, wert) => {
       werte = { ...werte, [name]: wert };
       anwenden();
     },
     fertig: () => {
+      zieht = false;
       merke();
-      zurueckZumBlick(1500);
+      zurueckZumBlick(900);
     },
     angefasst: (regler) => {
+      zieht = true;
       clearTimeout(blickuhr);
       if (kameraFolgt) szene.blicke(regler.blick);
     },
+    // Wie im alten FaceMaker schaut die Kamera schon beim Darüberfahren hin. Beim KI-Gesicht würde es dabei flackern.
+    ueber: (regler) => {
+      if (zieht || !kameraFolgt || (zeigtKi && kiZustand?.[1]?.bereit)) return;
+      if (!regler) return zurueckZumBlick(600);
+      clearTimeout(blickuhr);
+      szene.blicke(regler.blick);
+    },
+    hilfe: erklaereGruppe,
   });
 
   const setze = (neu: Werte) => {
@@ -214,8 +263,24 @@ async function starte(): Promise<void> {
     $(taste === "y" || e.shiftKey ? "vor" : "zurueck").click();
   });
 
+  $("ordnen").onclick = () => feld.ordne();
+  $("hilfe").onclick = () => erklaere(text("hilfe"), [[text("anleitung1")], [text("anleitung2")], [text("anleitung3")]]);
+  const zeige = (ki: boolean) => {
+    zeigtKi = ki;
+    zeigeKiZustand();
+    szene.zeichneBald();
+  };
+  $("zeige-ki").onclick = () => zeige(true);
+  $("zeige-modell").onclick = () => zeige(false);
+
   // Sichern und laden
   const menue = $("sichern-menue");
+  menue.addEventListener("beforetoggle", (e) => {
+    if ((e as ToggleEvent).newState !== "open") return;
+    const r = $("sichern").getBoundingClientRect();
+    menue.style.right = `${innerWidth - r.right}px`;
+    menue.style.bottom = `${innerHeight - r.top + 6}px`;
+  });
   menue.addEventListener("click", (e) => { if (e.target instanceof HTMLButtonElement) menue.hidePopover(); });
   $("als-bild").onclick = () => speichere(szene.aufnahme(2048, eigenerBlick, null, false).bild, "gesicht.png");
   $("als-ki-bild").onclick = () => speichere(kiFlaeche.canvas.toDataURL("image/png"), "ki-gesicht.png");
@@ -302,6 +367,8 @@ async function starte(): Promise<void> {
     });
   });
   leinwand.addEventListener("pointerup", (e) => {
+    // Auf ganze Grad, denn für diese wird das KI-Gesicht gerechnet. So liegt es genau auf dem 3D-Modell.
+    if (griff?.gezogen) stelleBlick({ drehung: Math.round(eigenerBlick.drehung), neigung: Math.round(eigenerBlick.neigung) });
     if (griff && !griff.gezogen) {
       const r = leinwand.getBoundingClientRect();
       const gruppe = szene.gruppeBei(

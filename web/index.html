@@ -9,65 +9,67 @@
     <link rel="stylesheet" href="/src/stil.css" />
   </head>
   <body>
-    <header id="leiste">
-      <h1>FaceMakerAI</h1>
-      <div class="werkzeuge" role="toolbar" id="werkzeuge">
-        <span class="paar">
-          <button id="zurueck" data-tipp="zurueck"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6v1" /></svg></button>
-          <button id="vor" data-tipp="vor"><svg viewBox="0 0 24 24"><path d="m15 7 5 5-5 5M20 12H10a6 6 0 0 0-6 6v1" /></svg></button>
-        </span>
-        <button id="zufall" data-text="zufall"></button>
-        <button id="neu" data-text="neu"></button>
-        <button id="sichern" data-text="sichern" popovertarget="sichern-menue"></button>
-        <button id="sprache" lang="en">English</button>
-      </div>
-      <div id="sichern-menue" popover>
-        <button id="als-bild" data-text="alsBild"></button>
-        <button id="als-ki-bild" data-text="alsKiBild"></button>
-        <button id="als-glb" data-text="alsGlb"></button>
-        <button id="als-werte" data-text="alsWerte"></button>
-        <button id="als-link" data-text="alsLink"></button>
-        <hr />
-        <button id="laden" data-text="laden"></button>
-        <input id="datei" type="file" accept="application/json,.json" hidden />
-      </div>
-    </header>
-
-    <aside id="bedienfeld">
-      <nav id="gruppen"></nav>
-      <div id="regler" tabindex="-1"></div>
-    </aside>
-
+    <h1 class="unsichtbar">FaceMakerAI</h1>
     <main id="buehne">
-      <figure>
-        <div class="portraet">
-          <canvas id="gesicht" tabindex="0"></canvas>
-          <div id="ladebalken" role="progressbar" aria-valuemin="0" aria-valuemax="100">
-            <p data-text="laedt"></p>
-            <div><i></i></div>
-          </div>
+      <canvas id="gesicht" tabindex="0"></canvas>
+      <canvas id="ki-bild" role="img"></canvas>
+      <div id="ladebalken" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+        <p data-text="laedt"></p>
+        <div><i></i></div>
+      </div>
+      <div id="ansicht">
+        <p id="ki-status" role="status"></p>
+        <div role="group" id="umschalter">
+          <button id="zeige-modell" data-text="modell"></button>
+          <button id="zeige-ki" data-text="kiGesicht"></button>
         </div>
-        <figcaption>
-          <span data-text="modell"></span>
-          <span class="knoepfe">
-            <button id="licht" data-text="licht"></button>
-            <button id="frontal" data-text="frontal"></button>
-            <button id="kamera" data-text="kamera" aria-pressed="true"></button>
-          </span>
-        </figcaption>
-      </figure>
-      <figure>
-        <div class="portraet" id="portraet-ki">
-          <canvas id="ki-bild" role="img" hidden></canvas>
-          <p id="ki-hinweis" hidden></p>
-        </div>
-        <figcaption>
-          <span data-text="kiGesicht"></span>
-          <output id="ki-status" aria-live="polite"></output>
-          <span class="knoepfe"><button id="person" data-text="person" hidden></button></span>
-        </figcaption>
-      </figure>
+      </div>
     </main>
+
+    <nav id="gruppen"></nav>
+    <div id="felder">
+      <div class="seite" id="links"></div>
+      <div class="seite" id="rechts">
+        <section class="gruppe" id="werkzeuge">
+          <header>
+            <h2 data-text="aufgabe"></h2>
+            <button id="sprache"></button>
+          </header>
+          <div class="knoepfe">
+            <div class="runde">
+              <button id="neu" data-tipp="neu"><svg viewBox="0 0 32 32"><path d="M9.5 8v6h6M10 13.5a8 8 0 1 1-1.6 6" /></svg></button>
+              <button id="ordnen" data-tipp="ordnen"><svg viewBox="0 0 32 32"><path d="M7 10h18M7 16h6M7 22h5M12 7.5v5M21 7.5v5M17 15.5v4h4M17.3 19a4.5 4.5 0 1 1-.4 3.5" /></svg></button>
+              <button id="licht" data-tipp="licht"><svg viewBox="0 0 32 32"><path class="voll" d="M16 6a6.5 6.5 0 0 0-3.5 12c.6.5 1 1.2 1 2h5c0-.8.4-1.5 1-2A6.5 6.5 0 0 0 16 6zM13.5 21.5h5v2h-5zM14.5 24.5h3v1.5h-3z" /></svg></button>
+              <button id="zurueck" data-tipp="zurueck"><svg viewBox="0 0 32 32"><path d="m12.5 9-5 5 5 5M8 14h10a5 5 0 0 1 5 5v3" /></svg></button>
+              <button id="vor" data-tipp="vor"><svg viewBox="0 0 32 32"><path d="m19.5 9 5 5-5 5M24 14H14a5 5 0 0 0-5 5v3" /></svg></button>
+              <button id="zufall" data-tipp="zufall"><svg viewBox="0 0 32 32"><path d="M9 9h14v14H9z" /><path class="voll" d="M12.5 11a1.5 1.5 0 1 0 .01 0zM19.5 11a1.5 1.5 0 1 0 .01 0zM16 14.5a1.5 1.5 0 1 0 .01 0zM12.5 18a1.5 1.5 0 1 0 .01 0zM19.5 18a1.5 1.5 0 1 0 .01 0z" /></svg></button>
+              <button id="person" data-tipp="person"><svg viewBox="0 0 32 32"><path class="voll" d="M13 8a4 4 0 1 0 .01 0zM6.5 23.5c0-4 2.5-6.5 6.5-6.5s6.5 2.5 6.5 6.5z" /><path d="M20 12h6M23.5 9l3 3-3 3M26 19h-4M23.5 16.5 21 19l2.5 2.5" /></svg></button>
+              <button id="kamera" data-tipp="kamera" aria-pressed="true"><svg viewBox="0 0 32 32"><path d="M7 11h4l2-2.5h6l2 2.5h4v12H7z" /><circle cx="16" cy="16.5" r="3.5" /></svg></button>
+              <button id="frontal" data-tipp="frontal"><svg viewBox="0 0 32 32"><path d="M16 7c-4 0-6 3-6 7 0 5 3 10 6 10s6-5 6-10c0-4-2-7-6-7zM13 14.5h1.5M17.5 14.5H19M14 19.5h4" /></svg></button>
+              <button id="hilfe" data-tipp="hilfe"><svg viewBox="0 0 32 32"><path class="voll" d="M16 6.5a2 2 0 1 0 .01 0zM12.5 13H18v9.5h2V25h-7.5v-2.5h2v-7h-2z" /></svg></button>
+            </div>
+            <button id="sichern" data-text="sichern" popovertarget="sichern-menue"></button>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <div id="sichern-menue" popover>
+      <button id="als-ki-bild" data-text="alsKiBild"></button>
+      <button id="als-bild" data-text="alsBild"></button>
+      <button id="als-glb" data-text="alsGlb"></button>
+      <button id="als-werte" data-text="alsWerte"></button>
+      <button id="als-link" data-text="alsLink"></button>
+      <hr />
+      <button id="laden" data-text="laden"></button>
+      <input id="datei" type="file" accept="application/json,.json" hidden />
+    </div>
+
+    <dialog id="kasten" closedby="any" aria-labelledby="kasten-titel">
+      <h2 id="kasten-titel"></h2>
+      <div id="kasten-text"></div>
+      <form method="dialog"><button data-text="weiter"></button></form>
+    </dialog>
 
     <div id="meldung" role="status"></div>
     <script type="module" src="/src/main.ts"></script>

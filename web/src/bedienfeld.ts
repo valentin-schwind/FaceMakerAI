@@ -1,7 +1,23 @@
-/** Die Reglerliste mit Sprungmarken. */
+/** Die Reglergruppen links und rechts vom Gesicht, aufgebaut wie im alten FaceMaker. */
 
-import { GRUPPEN, REGLER, type Gruppe, type Regler, type Werte } from "./regler";
+import { GRUPPEN, REGLER_NACH_NAME, type Gruppe, type Regler, type Werte } from "./regler";
 import { aktuelleSprache, text } from "./texte";
+
+/** Reihenfolge im Bedienfeld. Die Reihenfolge in `REGLER` ist eine andere, an ihr hängen die Links. */
+export const ANORDNUNG: Record<"links" | "rechts", [Gruppe, string[]][]> = {
+  links: [
+    ["makeUp", ["lipStick", "rouge", "eyeShadow"]],
+    ["nose", ["noseLength", "noseWidth", "noseBridge", "noseCartilage", "noseShape"]],
+    ["eyebrows", ["eyebrowsShape", "eyebrowsColor", "eyebrowsLine"]],
+    ["jaw", ["jawShape", "jawChin", "jawLength", "cheeksBone"]],
+    ["general", ["faceStyle", "skinDetails", "skinColor", "hairColor", "faceGender"]],
+  ],
+  rechts: [
+    ["eyes", ["eyeDistance", "eyeHeight", "eyeSize", "eyeOpening", "eyeShape", "eyeColor", "eyeRotation", "eyeDepth"]],
+    ["outerface", ["earSize", "throatSize", "foreheadHeight"]],
+    ["mouth", ["lipRatio", "mouthWidth", "mouthHeight", "mouthDepth", "mouthOverlap", "mouthVolume"]],
+  ],
+};
 
 interface Rueckruf {
   /** Während des Ziehens. */
@@ -10,6 +26,9 @@ interface Rueckruf {
   fertig(): void;
   /** Ein Regler wird angefasst. */
   angefasst(regler: Regler): void;
+  /** Der Mauszeiger liegt über einem Regler, `null` heißt: über keinem mehr. */
+  ueber(regler: Regler | null): void;
+  hilfe(gruppe: Gruppe): void;
 }
 
 interface Zeile {
@@ -22,40 +41,68 @@ interface Zeile {
   neu: HTMLButtonElement;
 }
 
+interface Abschnitt {
+  id: Gruppe;
+  huelle: HTMLElement;
+  titel: HTMLElement;
+  hilfe: HTMLButtonElement;
+  marke: HTMLButtonElement;
+}
+
+const PFEIL = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 9v5h5M10.5 13.5a7 7 0 1 1-1.5 5" /></svg>';
+
 function neues<K extends keyof HTMLElementTagNameMap>(art: K, klasse = "", eltern?: Element): HTMLElementTagNameMap[K] {
   const e = document.createElement(art);
   if (klasse) e.className = klasse;
+  if (e instanceof HTMLButtonElement) e.type = "button";
   eltern?.append(e);
   return e;
 }
 
 export class Bedienfeld {
   private readonly zeilen: Zeile[] = [];
-  private readonly abschnitte = new Map<Gruppe, { huelle: HTMLElement; titel: HTMLElement; marke: HTMLButtonElement }>();
+  private readonly abschnitte: Abschnitt[] = [];
+  /** Gruppen, die vom Rand gelöst sind, und die Lücke, die sie dort hinterlassen. */
+  private readonly geloest = new Map<HTMLElement, HTMLElement>();
 
-  constructor(private readonly liste: HTMLElement, private readonly marken: HTMLElement, private readonly ruf: Rueckruf) {
-    for (const g of GRUPPEN) {
-      const huelle = neues("section", "", liste);
-      const titel = neues("h2", "", huelle);
-      titel.id = `gruppe-${g.id}`;
-      huelle.setAttribute("aria-labelledby", titel.id);
-      const marke = neues("button", "", marken);
-      marke.type = "button";
-      marke.addEventListener("click", () => this.springe(g.id));
-      this.abschnitte.set(g.id, { huelle, titel, marke });
-      for (const r of REGLER) if (r.gruppe === g.id) this.zeilen.push(this.baueZeile(r, huelle));
+  constructor(private readonly felder: HTMLElement, private readonly marken: HTMLElement, private readonly ruf: Rueckruf) {
+    for (const seite of ["links", "rechts"] as const) {
+      const spalte = felder.querySelector(`#${seite}`)!;
+      const schluss = spalte.firstElementChild;
+      for (const [id, namen] of ANORDNUNG[seite]) {
+        const huelle = neues("section", "gruppe");
+        spalte.insertBefore(huelle, schluss);
+        const kopf = neues("header", "", huelle);
+        const titel = neues("h2", "", kopf);
+        titel.id = `gruppe-${id}`;
+        huelle.setAttribute("aria-labelledby", titel.id);
+        const hilfe = neues("button", "frage", kopf);
+        hilfe.textContent = "?";
+        hilfe.addEventListener("click", () => ruf.hilfe(id));
+        const marke = neues("button", "", marken);
+        marke.addEventListener("click", () => this.springe(id));
+        this.abschnitte.push({ id, huelle, titel, hilfe, marke });
+        for (const name of namen) this.zeilen.push(this.baueZeile(REGLER_NACH_NAME.get(name)!, huelle));
+      }
     }
-    liste.addEventListener("scroll", () => this.markiere(), { passive: true });
+    for (const kopf of felder.querySelectorAll<HTMLElement>(".gruppe > header")) this.macheBeweglich(kopf);
+    felder.addEventListener("scroll", () => this.markiere(), { passive: true });
+    // Andere Breite oder fertig geladene Schrift: Es passt vielleicht mehr oder weniger Text an die Regler.
+    new ResizeObserver(() => {
+      for (const z of this.zeilen) this.zeigeWert(z);
+      this.markiere();
+    }).observe(felder.querySelector(".zeile")!);
+    void document.fonts.ready.then(() => { for (const z of this.zeilen) this.zeigeWert(z); });
     this.beschrifte();
-    this.markiere();
   }
 
   beschrifte(): void {
     const s = aktuelleSprache();
     this.marken.setAttribute("aria-label", text("gruppen"));
-    for (const g of GRUPPEN) {
-      const a = this.abschnitte.get(g.id)!;
-      a.titel.textContent = a.marke.textContent = g.titel[s];
+    for (const a of this.abschnitte) {
+      a.titel.textContent = a.marke.textContent = GRUPPEN.find((g) => g.id === a.id)!.titel[s];
+      a.hilfe.title = `${a.titel.textContent}: ${text("erklaerung")}`;
+      a.hilfe.setAttribute("aria-label", a.hilfe.title);
     }
     for (const z of this.zeilen) {
       z.titel.textContent = z.regler.titel[s];
@@ -75,23 +122,65 @@ export class Bedienfeld {
   }
 
   springe(gruppe: Gruppe): void {
-    const sanft = !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const ziel = this.abschnitte.get(gruppe)!.huelle;
-    this.liste.scrollTo({ top: ziel.offsetTop - this.liste.offsetTop, behavior: sanft ? "smooth" : "auto" });
-    for (const [id, a] of this.abschnitte) a.huelle.classList.toggle("gewaehlt", id === gruppe);
-    setTimeout(() => ziel.classList.remove("gewaehlt"), 1200);
+    const ruhig = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const { huelle } = this.abschnitte.find((a) => a.id === gruppe)!;
+    if (!this.geloest.has(huelle)) huelle.scrollIntoView({ block: "start", behavior: ruhig ? "auto" : "smooth" });
+    for (const a of this.abschnitte) a.huelle.classList.toggle("gewaehlt", a.huelle === huelle);
+    setTimeout(() => huelle.classList.remove("gewaehlt"), 1200);
+  }
+
+  /** Alle Gruppen zurück an ihren Platz am Rand. */
+  ordne(): void {
+    for (const [huelle, luecke] of this.geloest) {
+      huelle.classList.remove("geloest");
+      huelle.removeAttribute("style");
+      luecke.remove();
+    }
+    this.geloest.clear();
+  }
+
+  /** Wie damals: Am Titel lässt sich eine Gruppe über das Bild ziehen. Auf dem Handy bleibt sie in der Liste. */
+  private macheBeweglich(kopf: HTMLElement): void {
+    const huelle = kopf.parentElement!;
+    let griff: { x: number; y: number; links: number; oben: number } | null = null;
+    kopf.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || (e.target as Element).closest("button") || getComputedStyle(this.marken).display !== "none") return;
+      const r = huelle.getBoundingClientRect();
+      griff = { x: e.clientX, y: e.clientY, links: r.left, oben: r.top };
+      kopf.setPointerCapture(e.pointerId);
+    });
+    kopf.addEventListener("pointermove", (e) => {
+      if (!griff) return;
+      const [dx, dy] = [e.clientX - griff.x, e.clientY - griff.y];
+      if (!this.geloest.has(huelle)) {
+        if (Math.hypot(dx, dy) < 4) return;
+        const { width, height } = huelle.getBoundingClientRect();
+        const luecke = neues("div");
+        luecke.style.height = `${height}px`;
+        huelle.before(luecke);
+        huelle.classList.add("geloest");
+        huelle.style.width = `${width}px`;
+        this.geloest.set(huelle, luecke);
+      }
+      // Der Titel bleibt immer erreichbar.
+      huelle.style.left = `${Math.max(60 - huelle.offsetWidth, Math.min(innerWidth - 60, griff.links + dx))}px`;
+      huelle.style.top = `${Math.max(0, Math.min(innerHeight - 26, griff.oben + dy))}px`;
+    });
+    const ende = () => { griff = null; };
+    kopf.addEventListener("pointerup", ende);
+    kopf.addEventListener("pointercancel", ende);
   }
 
   private baueZeile(regler: Regler, abschnitt: HTMLElement): Zeile {
     const huelle = neues("div", "zeile", abschnitt);
     const titel = neues("label", "", huelle);
-    const wert = neues("output", "", huelle);
-    const neu = neues("button", "neu", huelle);
-    neu.type = "button";
-    neu.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v5h5M5.5 10a7.5 7.5 0 1 1-1 4" /></svg>';
-    const eingabe = neues("input", "", huelle);
-    const links = neues("small", "", huelle);
-    const rechts = neues("small", "", huelle);
+    const schiene = neues("div", "schiene", huelle);
+    const eingabe = neues("input", "", schiene);
+    const links = neues("small", "", schiene);
+    const rechts = neues("small", "", schiene);
+    const wert = neues("output", "", schiene);
+    const neu = neues("button", "rund", huelle);
+    neu.innerHTML = PFEIL;
 
     eingabe.type = "range";
     eingabe.id = `regler-${regler.name}`;
@@ -99,12 +188,15 @@ export class Bedienfeld {
     wert.htmlFor.value = eingabe.id;
     [eingabe.min, eingabe.max, eingabe.step] = ["0", "100", "any"];
     eingabe.value = String(regler.standard * 100);
+    schiene.style.setProperty("--start", String(regler.standard));
     if (regler.art === "besonders" && regler.verlauf) {
       huelle.classList.add("farbig");
       eingabe.style.setProperty("--verlauf", `linear-gradient(90deg, ${regler.verlauf.join(", ")})`);
     }
 
     const zeile: Zeile = { regler, huelle, titel, eingabe, wert, enden: [links, rechts], neu };
+    huelle.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") this.ruf.ueber(regler); });
+    huelle.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") this.ruf.ueber(null); });
     eingabe.addEventListener("pointerdown", () => this.ruf.angefasst(regler));
     eingabe.addEventListener("input", () => {
       this.rasteEin(zeile);
@@ -113,7 +205,7 @@ export class Bedienfeld {
     });
     eingabe.addEventListener("change", () => this.ruf.fertig());
     eingabe.addEventListener("keydown", (e) => this.taste(e, zeile));
-    neu.addEventListener("click", () => this.stelleZurueck(zeile));
+    neu.addEventListener("click", () => this.aendere(zeile, regler.standard * 100));
     return zeile;
   }
 
@@ -124,11 +216,6 @@ export class Bedienfeld {
     e.preventDefault();
     this.ruf.angefasst(z.regler);
     this.aendere(z, Math.round(Number(z.eingabe.value)) + richtung * (e.shiftKey ? 10 : 1));
-  }
-
-  private stelleZurueck(z: Zeile): void {
-    this.aendere(z, z.regler.standard * 100);
-    z.eingabe.focus(); // der Knopf verschwindet, der Fokus soll nicht verloren gehen
   }
 
   private aendere(z: Zeile, wert: number): void {
@@ -144,25 +231,31 @@ export class Bedienfeld {
     if (Math.abs(Number(z.eingabe.value) - standard) < 1.2) z.eingabe.value = String(standard);
   }
 
+  /** Regler mit benannten Stufen zeigen die aktuelle unter dem Griff, dafür weicht die Beschriftung am Ende. */
   private zeigeWert(z: Zeile): void {
     const s = aktuelleSprache();
     const w = Number(z.eingabe.value);
-    const { stufen, standard } = z.regler;
+    const { stufen } = z.regler;
     const zahl = String(Math.round(w));
     const stufe = stufen.length > 2 ? stufen[Math.round((w / 100) * (stufen.length - 1))][s] : "";
-    z.wert.textContent = stufe || zahl;
+    z.wert.textContent = stufe;
+    z.wert.parentElement!.style.setProperty("--ort", String(w / 100));
+    z.huelle.classList.toggle("geaendert", Math.abs(w - z.regler.standard * 100) > 0.05);
+    if (stufe) {
+      const mitte = z.wert.getBoundingClientRect();
+      const [links, rechts] = z.enden.map((e) => e.getBoundingClientRect());
+      z.enden[0].style.visibility = mitte.left < links.right + 3 ? "hidden" : "";
+      z.enden[1].style.visibility = mitte.right > rechts.left - 3 ? "hidden" : "";
+    }
     z.eingabe.setAttribute("aria-valuetext", stufe ? `${zahl}, ${stufe}` : `${zahl}, ${stufen[0][s]} – ${stufen[1][s]}`);
-    z.huelle.classList.toggle("geaendert", Math.abs(w - standard * 100) > 0.05);
   }
 
   private markiere(): void {
-    const l = this.liste;
-    let aktiv: Gruppe = GRUPPEN[0].id;
-    for (const [id, a] of this.abschnitte) {
-      if (a.huelle.offsetTop - l.offsetTop <= l.scrollTop + 60) aktiv = id;
-    }
-    for (const [id, a] of this.abschnitte) {
-      if (id === aktiv) a.marke.setAttribute("aria-current", "true");
+    const oben = this.felder.getBoundingClientRect().top + 60;
+    let aktiv = this.abschnitte[0];
+    for (const a of this.abschnitte) if (a.huelle.getBoundingClientRect().top <= oben) aktiv = a;
+    for (const a of this.abschnitte) {
+      if (a === aktiv) a.marke.setAttribute("aria-current", "true");
       else a.marke.removeAttribute("aria-current");
     }
   }
