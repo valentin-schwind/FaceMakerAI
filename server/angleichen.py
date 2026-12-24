@@ -132,8 +132,12 @@ def mund(ki: Image.Image, punkte_ki: np.ndarray, punkte: np.ndarray, spalt: floa
     return verzerre([ki], punkte_ki[LIPPEN], ziel[LIPPEN], punkte_ki[FEST])[0]
 
 
-def haare(ki: Image.Image, rendering: Image.Image, maske: Image.Image) -> Image.Image:
-    """Sind die Haare heller als im Rendering, bekommen sie dessen mittlere Helligkeit und Farbton."""
+def haare(ki: Image.Image, rendering: Image.Image, maske: Image.Image, dunkle_haut: float) -> Image.Image:
+    """Haare werden im Mittel nie heller als im Rendering.
+
+    Je dunkler die Haut (`dunkle_haut` von 0 bis 1), desto mehr übernehmen sie auch dessen Farbton und Kontrast.
+    Sonst wirken sie durch helle Strähnen blond. Bei heller Haut trifft das Bildmodell den Ton selbst besser.
+    """
     def lab(bild):
         return cv2.cvtColor(np.array(bild.convert("RGB")).astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
 
@@ -142,12 +146,14 @@ def haare(ki: Image.Image, rendering: Image.Image, maske: Image.Image) -> Image.
     if sicher.sum() < 200:
         return ki
     vorher = lab(ki)
-    soll, ist = lab(rendering)[sicher].mean(0), vorher[sicher].mean(0)
-    if ist[0] <= soll[0]:
-        return ki
-    nachher = vorher.copy()
-    nachher[..., 0] *= max(soll[0], 1) / ist[0]
-    nachher[..., 1:] += (soll - ist)[1:]
+    vorbild, eigene = lab(rendering)[sicher], vorher[sicher]
+    ist, mitte = eigene.mean(0), eigene.mean(0)
+    mitte[0] = min(ist[0], vorbild[:, 0].mean())
+    mitte[1:] += dunkle_haut * (vorbild.mean(0) - ist)[1:]
+    kontrast = np.minimum(1, vorbild.std(0) / np.maximum(eigene.std(0), 1e-3))
+    kontrast = 1 + dunkle_haut * (kontrast - 1)
+    kontrast[0] *= mitte[0] / max(ist[0], 1e-3)
+    nachher = mitte + (vorher - ist) * kontrast
     deckung = cv2.GaussianBlur(deckung, (0, 0), 1.5)[..., None]
-    rgb = cv2.cvtColor(vorher + (nachher - vorher) * deckung, cv2.COLOR_LAB2RGB)
+    rgb = cv2.cvtColor((vorher + (nachher - vorher) * deckung).astype(np.float32), cv2.COLOR_LAB2RGB)
     return Image.fromarray((np.clip(rgb, 0, 1) * 255).round().astype(np.uint8))

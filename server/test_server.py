@@ -80,14 +80,21 @@ def test_beschreibungen_sind_stetig():
     assert len(GESCHLECHT) == 2 and len(AUGEN) == 7
 
 
-def test_haare_werden_nur_abgedunkelt():
+def test_haare_folgen_dem_rendering():
     maske = Image.new("L", (64, 64), 0)
     maske.paste(255, (0, 0, 64, 32))
-    hell, dunkel = Image.new("RGB", (64, 64), (200, 180, 120)), Image.new("RGB", (64, 64), (60, 40, 30))
-    ergebnis = np.array(angleichen.haare(hell, dunkel, maske)).astype(int)
-    assert np.abs(ergebnis[10, 32] - (60, 40, 30)).max() <= 2
-    assert np.abs(ergebnis[55, 32] - (200, 180, 120)).max() <= 2
-    assert angleichen.haare(dunkel, hell, maske) is dunkel
+    hell, dunkel = (Image.new("RGB", (64, 64), f) for f in ((200, 180, 120), (60, 40, 30)))
+
+    def oben_unten(*a):
+        ergebnis = np.array(angleichen.haare(*a)).astype(int)
+        return ergebnis[10, 32], ergebnis[55, 32]
+
+    oben, unten = oben_unten(hell, dunkel, maske, 1)
+    assert np.abs(oben - (60, 40, 30)).max() <= 2 and np.abs(unten - (200, 180, 120)).max() <= 2
+    oben, _ = oben_unten(hell, dunkel, maske, 0)  # auch bei heller Haut nicht heller, aber im eigenen Ton
+    assert oben.max() < 80
+    oben, _ = oben_unten(dunkel, hell, maske, 0)  # nie aufhellen
+    assert np.abs(oben - (60, 40, 30)).max() <= 2
 
 
 def test_verzerren_bewegt_nur_die_gewuenschten_punkte():

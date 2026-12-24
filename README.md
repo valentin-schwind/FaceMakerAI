@@ -60,8 +60,8 @@ Die Seite schickt das gerenderte Gesicht und seine Tiefenkarte an den Server. St
 Mund, Brauen und Lider. Geschlecht, Haut-, Haar- und Augenfarbe stehen zusätzlich im Text, zwischen zwei Stufen werden
 die Textvektoren gemischt. Make-up und Augenfarbe schwächt das Modell stark ab, deshalb legt die Seite sie danach aus
 dem 3D-Modell darüber. Make-up wirkt so ohne neues Bild. Sehr schmale und breite Münder zieht das Modell zur Mitte
-zurück. Der Server verschiebt die Lippen deshalb danach auf ihre Stelle im 3D-Modell. Haare neben dunkler Haut werden
-höchstens so hell wie im 3D-Modell.
+zurück. Der Server verschiebt die Lippen deshalb danach auf ihre Stelle im 3D-Modell. Haare werden höchstens so hell
+wie im 3D-Modell und übernehmen neben dunkler Haut auch dessen Farbton und Kontrast.
 
 ### Unterschiede zum alten FaceMaker
 

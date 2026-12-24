@@ -42,7 +42,7 @@ interface Umgebung {
 }
 
 const SPEICHER = 40;
-const LANGSAM = 1.5; // Sekunden: Ab hier erst rechnen, wenn die Regler zur Ruhe kommen.
+const LANGSAM = 2.5; // Sekunden: Ab hier erst rechnen, wenn die Regler zur Ruhe kommen.
 
 export class KiGesicht {
   private status: Status | null = null;

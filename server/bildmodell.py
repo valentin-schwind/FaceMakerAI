@@ -151,5 +151,7 @@ class Bildmodell:
         if punkte_ki is not None:
             ki = angleichen.mund(ki, punkte_ki, punkte)
         if haare is not None:
-            ki = angleichen.haare(ki, rendering, haare.resize(groesse, Image.Resampling.LANCZOS))
+            # Unter 0,1 gilt die Haut als ganz dunkel, ab 0,4 nicht mehr.
+            dunkel = min(1.0, max(0.0, (0.4 - werte.get("skinColor", 0.5)) / 0.3))
+            ki = angleichen.haare(ki, rendering, haare.resize(groesse, Image.Resampling.LANCZOS), dunkel)
         return ki
