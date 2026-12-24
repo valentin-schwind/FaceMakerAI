@@ -105,7 +105,15 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
     #endif
     // Bei Haaren fällt die Dehnung kaum auf, dort darf mehr aus dem Bild bleiben.
     float frontal = smoothstep(mix(0.42, 0.2, haar), mix(0.88, 0.6, haar), zugewandt);
-    w *= mix(1.0, kiFrei(tiefe, ort, p.w) * frontal * (1.0 - vKiZugewandt.z), kiSchraeg);
+    // Verdecktes muss sofort weg, sonst liegt der Kiefer doppelt auf dem Hals. Der Rest darf sich Zeit lassen.
+    float frei = kiFrei(tiefe, ort, p.w);
+    float sichtbar = frei * smoothstep(0.05, 0.3, zugewandt);
+    w *= mix(1.0, sichtbar, smoothstep(0.7, 3.0, kiSchraeg));
+    float halsAusModell = smoothstep(1.0, 9.0, kiSchraeg);
+    w *= 1.0 - vKiZugewandt.z * halsAusModell;
+    // Solange der Hals noch aus dem Porträt kommt, liegt er im Schatten des Kinns. Der frei gewordene Streifen auch.
+    t *= 1.0 - 0.4 * vKiZugewandt.z * (1.0 - frei) * (1.0 - halsAusModell);
+    w *= mix(1.0, frontal, smoothstep(2.0, 16.0, kiSchraeg));
     // Neue Farben von Haut, Haaren, Augen oder Schminke gleich auf das Porträt übertragen, bis ein neues kommt.
     vec3 vorher = texture2D(alteFarbe, vUv).rgb;
     vec3 heller = ki.rgb + (farbe - vorher) * min(modell / (farbe + 0.05), 1.2) * t;

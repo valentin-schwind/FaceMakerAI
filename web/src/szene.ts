@@ -86,11 +86,8 @@ function verwische(bild: Uint8ClampedArray, gewicht: (punkt: number) => number, 
   return summe;
 }
 
-/** 0 von vorn, 1 ab einer deutlichen Drehung. */
-function schraeg(b: Blick): number {
-  const t = Math.max(0, Math.min(1, (Math.hypot(b.drehung, b.neigung) - 2) / 16));
-  return t * t * (3 - 2 * t);
-}
+/** Um wie viel Grad schaut die Kamera an der des KI-Porträts vorbei? */
+const schraeg = (b: Blick) => Math.hypot(b.drehung, b.neigung);
 
 export class Gesichtsszene {
   readonly renderer: WebGLRenderer;
