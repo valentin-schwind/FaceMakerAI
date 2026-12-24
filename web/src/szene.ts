@@ -6,7 +6,7 @@ import {
   SRGBColorSpace, Group, MeshStandardMaterial,
 } from "three";
 import { HAARFORM, KOERPER, TEILE, TEXTUREN, ebenen, gewichte, iris, makeup, ohneMakeup, type Ebene, type Teil } from "./gesicht";
-import { Frisur } from "./frisur";
+import { Frisur, frisurVon } from "./frisur";
 import { baueNetze, merkeForm, type Netze } from "./modelle";
 import { REGLER, type Blick, type Gruppe, type Werte } from "./regler";
 import { FRAGMENT, MASKE_FRAGMENT, MASKE_VERTEX, TIEFE_FRAGMENT, TIEFE_VERTEX, VERTEX } from "./shader";
@@ -87,9 +87,6 @@ function verwische(bild: Uint8ClampedArray, gewicht: (punkt: number) => number, 
   return summe;
 }
 
-/** Länge und Wellen als Schlüssel. Ohne offenes Haar haben Wellen keine Wirkung. */
-const frisurVon = (w: Werte) => `${w.hairLength} ${w.hairLength && w.hairWaves}`;
-
 /** Um wie viel Grad schaut die Kamera an der des KI-Porträts vorbei? */
 const schraeg = (b: Blick) => Math.hypot(b.drehung, b.neigung);
 
@@ -115,6 +112,8 @@ export class Gesichtsszene {
   private readonly nurVerdecken = new MeshBasicMaterial({ colorWrite: false, side: DoubleSide });
   private readonly nurWeiss = new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide });
   private readonly frisur: Frisur;
+  /** Wie viel Haar die Kopfhaut an einer Texturstelle trägt, von 0 bis 1. */
+  private haardeckung: (u: number, v: number) => number = () => 0;
   /** Das KI-Porträt als Haut des 3D-Modells, siehe projiziere(). Listen: erst das neue, dann das vorige. */
   private readonly ki = {
     kiMatrix: { value: new Matrix4() },
@@ -502,6 +501,8 @@ export class Gesichtsszene {
           ziel.fillRect(0, 0, b, h);
         };
         blende(b, 0, [[0, "#0000"], [0.12, "#000"], [0.88, "#000"], [1, "#0000"]]);
+        // Haar mit viel Volumen reicht oben über das Porträt hinaus und geht dort in das des 3D-Modells über.
+        if (form.hairLength > 0) blende(0, h, [[0, "#0000"], [0.04, "#000"]]);
         blende(0, h, [[0.95, "#000"], [1, "#0000"]]);
         ziel.restore();
       });
@@ -548,10 +549,12 @@ export class Gesichtsszene {
   gruppeBei(x: number, y: number): Gruppe | null {
     const strahl = new Raycaster();
     strahl.setFromCamera(new Vector2(x, y), this.kamera);
-    const treffer = strahl.intersectObjects(TEILE.map((t) => this.meshes[t]))[0];
+    const treffer = strahl.intersectObjects(TEILE.map((t) => this.meshes[t]).filter((m) => m.visible))[0];
     if (!treffer?.face) return null;
     if (treffer.object === this.meshes.eyes || treffer.object === this.meshes.lashes) return "eyes";
+    if (treffer.object === this.meshes.hair) return "hair";
     if (treffer.object !== this.meshes.face) return "general";
+    if (treffer.uv && this.haardeckung(treffer.uv.x, treffer.uv.y) > 0.5) return "hair";
     const gruppen = new Map<string, Gruppe>();
     for (const r of REGLER) {
       if (r.art === "zweiseitig") for (const n of [r.unten, r.oben]) gruppen.set(n, r.gruppe);
@@ -637,7 +640,8 @@ export class Gesichtsszene {
     const { width: b, height: h } = haarform;
     const punkte = haarform.getContext("2d")!.getImageData(0, 0, b, h).data;
     const ort = (x: number, n: number) => Math.max(0, Math.min(n - 1, Math.floor(x * n)));
-    return new Frisur(this.netze.face, this.netze.shirt, (u, v) => punkte[4 * (ort(1 - v, h) * b + ort(u, b)) + 3] / 255);
+    this.haardeckung = (u, v) => punkte[4 * (ort(1 - v, h) * b + ort(u, b)) + 3] / 255;
+    return new Frisur(this.netze.face, this.netze.shirt, this.haardeckung);
   }
 
   private alsTextur(flaeche: HTMLCanvasElement): CanvasTexture<HTMLCanvasElement> {

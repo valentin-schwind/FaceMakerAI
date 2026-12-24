@@ -13,8 +13,8 @@ const STRAEHNEN = 5000;
 const LEITEN = 170;
 /** Punkte je Strähne. Eine Locke braucht etwa sechs. */
 const PUNKTE = 40;
-const SCHRITT = 0.05;
-const SCHRITTE = 64;
+const SCHRITT = 0.06;
+const SCHRITTE = 54;
 const SCHEITEL = 0.1;
 /** Mitte des Kopfes, von hier aus wird gemessen, wo seine Oberfläche liegt. */
 const MITTE = [0, 0.12, -0.38];
@@ -37,6 +37,10 @@ function zufallsfolge(keim: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
   };
 }
+
+/** Alle Reglerwerte der Frisur als Schlüssel. Ohne offenes Haar zählt nur, dass keines da ist. */
+export const frisurVon = (w: Werte): string =>
+  w.hairLength ? [w.hairLength, w.hairWaves, w.hairStrands, w.hairVolume].join(" ") : "";
 
 const klemme = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const weich = (von: number, bis: number, x: number) => {
@@ -79,6 +83,7 @@ export class Frisur {
   private readonly bogen = new Float32Array(STRAEHNEN);
   /** Fällt die Strähne vor (1) oder hinter (-1) der Schulter? */
   private readonly schulter = new Int8Array(STRAEHNEN);
+  private gemessen = "";
   private gelegt = "";
   private readonly kopf = new Float32Array(KARTE.b * KARTE.h);
   private readonly vorn = new Float32Array(RUMPF.b * RUMPF.h);
@@ -122,7 +127,7 @@ export class Frisur {
   forme(werte: Werte, gewichte: Map<string, number>): void {
     const laenge = werte.hairLength;
     const wirkt = [...gewichte].filter(([n]) => this.wirksam.has(n));
-    const schluessel = JSON.stringify([laenge, laenge && werte.hairWaves, wirkt]);
+    const schluessel = JSON.stringify([frisurVon(werte), wirkt]);
     if (this.formen[0]?.schluessel === schluessel) return;
     const i = this.formen.findIndex((f) => f.schluessel === schluessel);
     let form: Form;
@@ -133,10 +138,16 @@ export class Frisur {
         schluessel, position: new Float32Array(n * 3), normal: new Float32Array(n * 3), haar: new Float32Array(n * 4),
       };
       form.schluessel = schluessel;
-      const lage = JSON.stringify([laenge, wirkt]);
-      if (this.gelegt !== lage) this.lege(laenge);
+      const koerper = JSON.stringify(wirkt);
+      if (laenge && this.gemessen !== koerper) {
+        this.messeKopf();
+        this.messeRumpf();
+        this.gemessen = koerper;
+      }
+      const lage = JSON.stringify([laenge, laenge && werte.hairVolume, wirkt]);
+      if (this.gelegt !== lage) this.lege(laenge, werte.hairVolume);
       this.gelegt = lage;
-      this.baueBaender(form, laenge, werte.hairWaves);
+      this.baueBaender(form, laenge, werte.hairWaves, werte.hairStrands);
     }
     this.formen.unshift(form);
     for (const name of ["position", "normal", "haar"] as const) {
@@ -188,7 +199,7 @@ export class Frisur {
       if (a + b > 1) [a, b] = [1 - a, 1 - b];
       const anteile: [number, number, number] = [1 - a - b, a, b];
       const [u, v] = [0, 1].map((k) => d.reduce((s, e, j) => s + uv.getComponent(e, k) * anteile[j], 0));
-      if (deckung(u, v) < 0.45) return null;
+      if (deckung(u, v) < 0.8) return null;
       const p = new Vector3();
       d.forEach((e, j) => p.addScaledVector(ecke(e), anteile[j]));
       return { d, anteile, u, v, p };
@@ -337,29 +348,26 @@ export class Frisur {
     const s = klemme(((x / RUMPF.x + 1) / 2) * b - 0.5, 0, b - 1.001);
     const t = ((RUMPF.oben - y) / (RUMPF.oben - RUMPF.unten)) * h - 0.5;
     if (t < 0 || t >= h - 1) return 0;
-    const [s0, t0] = [Math.floor(s), Math.floor(t)];
-    const [fs, ft] = [s - s0, t - t0];
+    const s0 = Math.floor(s);
+    const t0 = Math.floor(t);
+    const fs = s - s0;
+    const ft = t - t0;
     const karte = vorn ? this.vorn : this.hinten;
     const i = t0 * b + s0;
-    let [summe, gewicht] = [0, 0];
     // Felder ohne Rumpf zählen nicht mit.
-    const dazu = (wert: number, g: number) => { if (wert) [summe, gewicht] = [summe + wert * g, gewicht + g]; };
-    dazu(karte[i], (1 - fs) * (1 - ft));
-    dazu(karte[i + 1], fs * (1 - ft));
-    dazu(karte[i + b], (1 - fs) * ft);
-    dazu(karte[i + b + 1], fs * ft);
+    const g0 = karte[i] ? (1 - fs) * (1 - ft) : 0;
+    const g1 = karte[i + 1] ? fs * (1 - ft) : 0;
+    const g2 = karte[i + b] ? (1 - fs) * ft : 0;
+    const g3 = karte[i + b + 1] ? fs * ft : 0;
+    const gewicht = g0 + g1 + g2 + g3;
     if (gewicht < 0.05) return 0;
-    const rand = summe / gewicht;
+    const rand = (karte[i] * g0 + karte[i + 1] * g1 + karte[i + b] * g2 + karte[i + b + 1] * g3) / gewicht;
     return vorn ? Math.max(0, rand + abstand - z) : Math.min(0, rand - abstand - z);
   }
 
   /** Mittellinien und Länge aller Strähnen, noch ohne Wellen. Beim Ziehen an den Wellen bleiben sie gleich. */
-  private lege(laenge: number): void {
+  private lege(laenge: number, volumen: number): void {
     const offen = laenge > 0;
-    if (offen) {
-      this.messeKopf();
-      this.messeRumpf();
-    }
     const haut = this.gesicht.geometrie.getAttribute("position").array;
     const [laengste, ende] = [stufe(laenge, LAENGEN), stufe(laenge, ENDEN)];
     const { linien, bogen } = this;
@@ -370,7 +378,7 @@ export class Frisur {
     this.wurzeln.forEach((w, nr) => {
       const p = [0, 0, 0];
       for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) p[k] += haut[w.ecken[j] * 3 + k] * w.anteile[j];
-      weg.set(p);
+      for (let k = 0; k < 3; k++) weg[k] = p[k];
       let [gegangen, anzahl] = [0, 0];
       if (offen) {
         // Kurzes Haar ist oben länger als an Seiten und Nacken, bei langem zählt nur, wo es endet.
@@ -378,7 +386,8 @@ export class Frisur {
         const hoechstens = laengste * (0.8 + 0.3 * w.z[1]) * (1 - 0.65 * (1 - oben) * (1 - weich(0.25, 0.45, laenge)));
         const unten = ende + 0.15 * (w.z[1] - 0.5);
         const { seite } = w;
-        const lage = 0.012 + 0.07 * (1 - 0.5 * weich(0.45, 0.65, p[1])) * fuelle * w.z[0];
+        const flacher = (1 - 0.5 * weich(0.45, 0.65, p[1])) * fuelle;
+        const lage = 0.012 + flacher * (0.14 * volumen * w.z[0] + 0.16 * Math.max(0, volumen - 0.5));
         const vonHinten = weich(-0.5, -0.8, p[2]);
         const nacken = p[2] < -0.35;
         let schulter = 0;
@@ -407,7 +416,7 @@ export class Frisur {
           for (let k = 0; k < 3; k++) r[k] /= echt;
           gegangen += echt;
           anzahl++;
-          weg.set(p, anzahl * 3);
+          for (let k = 0; k < 3; k++) weg[3 * anzahl + k] = p[k];
         }
         this.schulter[nr] = schulter;
       }
@@ -443,24 +452,24 @@ export class Frisur {
   /** Lenkt eine Strähne schon oberhalb der Schulter nach vorn oder hinten, damit sie daran vorbeigleitet. */
   private weicheAus(p: number[], vorn: boolean, abstand: number): void {
     let weg = this.ausRumpf(p[0], p[1], p[2], vorn, abstand);
-    for (const [tiefer, anteil] of VORAUS) {
-      const spaeter = this.ausRumpf(p[0], p[1] - tiefer, p[2], vorn, abstand) * anteil;
+    for (let i = 0; i < VORAUS.length; i++) {
+      const spaeter = this.ausRumpf(p[0], p[1] - VORAUS[i][0], p[2], vorn, abstand) * VORAUS[i][1];
       if (Math.abs(spaeter) > Math.abs(weg)) weg = spaeter;
     }
     p[2] += weg;
   }
 
   /** Macht aus den Mittellinien schmale Bänder, mit Partien, Wellen und Schattierung. */
-  private baueBaender(form: Form, laenge: number, wellen: number): void {
+  private baueBaender(form: Form, laenge: number, wellen: number, straehnen: number): void {
     const { linien, bogen } = this;
     const fuelle = Math.min(1, laenge * 3);
     const { position, normal, haar } = form;
-    const buendel = 0.15 + 0.5 * wellen;
+    const buendel = Math.min(0.85, 0.8 * straehnen + wellen * (0.25 + 0.4 * straehnen));
     const ausschlag = 0.075 * Math.pow(wellen, 0.8) * fuelle;
     const wellenlaenge = 0.62 - 0.24 * wellen;
     const linie = new Float32Array(PUNKTE * 3);
     const takt = (2 * Math.PI) / wellenlaenge;
-    const locker = Float32Array.from({ length: PUNKTE }, (_, i) => buendel * weich(0.05, 0.9, i / (PUNKTE - 1)));
+    const locker = Float32Array.from({ length: PUNKTE }, (_, i) => buendel * weich(0.04, 0.9 - 0.5 * straehnen, i / (PUNKTE - 1)));
     const schmal = Float32Array.from({ length: PUNKTE }, (_, i) => {
       const t = i / (PUNKTE - 1);
       return (0.45 + 0.55 * weich(0, 0.35, t)) * (1 - 0.85 * weich(0.6, 1, t));
@@ -471,7 +480,9 @@ export class Frisur {
       const von = nr * PUNKTE * 3;
       const leit = w.leit * PUNKTE * 3;
       const s = bogen[nr];
-      const aehnlich = weich(0.45, 0.15, Math.abs(bogen[w.leit] - s) / Math.max(s, 0.01));
+      // Strähnen vor und hinter der Schulter bilden keine gemeinsame Partie.
+      const getrennt = this.schulter[nr] !== this.schulter[w.leit];
+      const aehnlich = getrennt ? 0 : weich(0.45, 0.15, Math.abs(bogen[w.leit] - s) / Math.max(s, 0.01));
       for (let i = 0; i < PUNKTE; i++) {
         const zu = aehnlich * locker[i];
         for (let o = 3 * i; o < 3 * i + 3; o++) linie[o] = linien[von + o] + (linien[leit + o] - linien[von + o]) * zu;
@@ -480,7 +491,7 @@ export class Frisur {
       const hub = ausschlag * (0.7 + 0.5 * w.z[2]);
       const dicke = s > 0 ? 0.0035 + 0.004 * w.z[3] : 0;
       // Tiefer liegende Strähnen bekommen weniger Licht.
-      const licht = (0.78 + 0.22 * w.z[0]) * (0.9 + 0.2 * w.z[3]);
+      const licht = (0.78 + 0.22 * w.z[0]) * (0.9 + 0.2 * w.z[3]) * (1 + 0.4 * straehnen * (this.wurzeln[w.leit].z[3] - 0.5));
       for (let i = 0; i < PUNKTE; i++) {
         const o = 3 * i;
         const a = i > 0 ? o - 3 : o;

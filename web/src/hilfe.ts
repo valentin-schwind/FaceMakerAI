@@ -12,9 +12,6 @@ export const HILFE: Record<Gruppe, { titel: Text; einleitung?: Text; regler: Rec
       faceStyle: t("blendet zwischen einem realistischen und einem Cartoon-Gesicht.", "blends between a realistic and a cartoon face."),
       skinDetails: t("zeigt Unebenheiten auf der Haut.", "sets how smooth or porous the skin is."),
       skinColor: t("bestimmt die Pigmentierung des Gesichts.", "sets the pigmentation of the face."),
-      hairColor: t("blendet zwischen schwarz, brünett, blond, rot und hellblond.", "blends between black, brunette, blonde, red and bright blonde."),
-      hairLength: t("lässt das Haar offen fallen, von kurz bis lang. Ganz links ist es zurückgekämmt.", "lets the hair fall loose, from short to long. At the far left it is combed back."),
-      hairWaves: t("macht offenes Haar glatt, wellig oder lockig.", "makes loose hair straight, wavy or curly."),
     },
   },
   eyes: {
@@ -75,6 +72,17 @@ export const HILFE: Record<Gruppe, { titel: Text; einleitung?: Text; regler: Rec
       earSize: t("vergrößert oder verkleinert die Ohren.", "makes the ears bigger or smaller."),
       throatSize: t("macht den Hals dicker oder dünner.", "makes the throat thicker or thinner."),
       foreheadHeight: t("verschiebt Stirn und Haaransatz.", "moves the forehead and the hairline."),
+    },
+  },
+  hair: {
+    titel: t("Die Haare", "The Hair"),
+    einleitung: t("Wellen, Strähnen und Volumen wirken nur bei offenem Haar, also sobald die Haarlänge nicht ganz links steht.", "Waves, strands and volume only affect loose hair, so once the hair length is not at the far left."),
+    regler: {
+      hairColor: t("blendet zwischen schwarz, brünett, blond, rot und hellblond.", "blends between black, brunette, blonde, red and bright blonde."),
+      hairLength: t("lässt das Haar offen fallen, von kurz bis lang. Ganz links ist es zurückgekämmt.", "lets the hair fall loose, from short to long. At the far left it is combed back."),
+      hairWaves: t("macht offenes Haar glatt, wellig oder lockig.", "makes loose hair straight, wavy or curly."),
+      hairStrands: t("legt das Haar fein und gleichmäßig oder bündelt es zu dicken Strähnen.", "spreads the hair finely and evenly or gathers it into thick strands."),
+      hairVolume: t("bestimmt, wie weit das Haar vom Kopf absteht.", "sets how far the hair stands out from the head."),
     },
   },
   makeUp: {

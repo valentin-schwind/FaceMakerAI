@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ANORDNUNG } from "../src/bedienfeld";
 import { HILFE } from "../src/hilfe";
-import { Frisur } from "../src/frisur";
+import { Frisur, frisurVon } from "../src/frisur";
 import { ebenen, gewichte, KOERPER, TEILE, TEXTUREN } from "../src/gesicht";
 import { baueNetze } from "../src/modelle";
-import { alsLink, ausLink, pruefeWerte, REGLER, standardwerte, zufallswerte, zwischenStufen } from "../src/regler";
+import { alsLink, ausLink, pruefeWerte, REGLER, standardwerte, zufallswerte, zwischenStufen, type Werte } from "../src/regler";
 
 const assets = new URL("../public/assets/", import.meta.url);
 const angaben = JSON.parse(readFileSync(new URL("modelle.json", assets), "utf8"));
@@ -13,9 +13,9 @@ const roh = readFileSync(new URL("modelle.bin", assets));
 const daten = roh.buffer.slice(roh.byteOffset, roh.byteOffset + roh.byteLength) as ArrayBuffer;
 
 describe("Regler", () => {
-  it("sind die 37 des alten FaceMaker und zwei für die Frisur", () => {
-    expect(REGLER.slice(37).map((r) => r.name)).toEqual(["hairLength", "hairWaves"]);
-    expect(new Set(REGLER.map((r) => r.name)).size).toBe(39);
+  it("sind die 37 des alten FaceMaker und vier für die Frisur", () => {
+    expect(REGLER.slice(37).map((r) => r.name)).toEqual(["hairLength", "hairWaves", "hairStrands", "hairVolume"]);
+    expect(new Set(REGLER.map((r) => r.name)).size).toBe(41);
   });
 
   it("stehen alle einmal im Bedienfeld und in der Hilfe, in ihrer Gruppe", () => {
@@ -40,7 +40,7 @@ describe("Regler", () => {
 
   it("wirken alle: jeder ändert Form oder Farbe", () => {
     const bild = (w: ReturnType<typeof standardwerte>) =>
-      JSON.stringify([[...gewichte(w)], TEILE.map((t) => ebenen(t, w)), w.hairLength, w.hairWaves]);
+      JSON.stringify([[...gewichte(w)], TEILE.map((t) => ebenen(t, w)), frisurVon({ ...w, hairLength: 1 }), w.hairLength]);
     for (const r of REGLER) {
       for (const ende of [0, 1]) {
         if (ende === r.standard) continue;
@@ -72,10 +72,12 @@ describe("Speichern", () => {
     for (const r of REGLER) expect(zurueck[r.name]).toBeCloseTo(w[r.name], 3);
   });
 
-  it("liest Links aus der Zeit vor der Frisur", () => {
-    const w: Record<string, number> = { ...zufallswerte(), hairLength: 0, hairWaves: 0 };
-    const zurueck = ausLink(alsLink(w).slice(0, 74))!;
-    for (const r of REGLER) expect(zurueck[r.name], r.name).toBeCloseTo(w[r.name], 3);
+  it("liest alte Links, was damals fehlte, steht auf Standard", () => {
+    const w = zufallswerte();
+    for (const anzahl of [37, 39]) {
+      const zurueck = ausLink(alsLink(w).slice(0, 2 * anzahl))!;
+      REGLER.forEach((r, i) => expect(zurueck[r.name], r.name).toBeCloseTo(i < anzahl ? w[r.name] : r.standard, 3));
+    }
   });
 
   it("weist fremde Links ab und begrenzt fremde Werte", () => {
@@ -112,8 +114,8 @@ describe("Frisur", () => {
   const netze = baueNetze(angaben, daten);
   // Ungefähr die Fläche der Haartextur, Bilder gibt es in diesem Test nicht.
   const frisur = new Frisur(netze.face, netze.shirt, (u, v) => Number(v > 0.62 + 0.18 * Math.max(0, 1 - Math.abs(u - 0.5) / 0.25)));
-  const forme = (hairLength: number, hairWaves = 0, faceGender = 0.5) => {
-    const w = { ...standardwerte(), hairLength, hairWaves, faceGender };
+  const forme = (hairLength: number, hairWaves = 0, faceGender = 0.5, mehr = {}) => {
+    const w: Werte = { ...standardwerte(), hairLength, hairWaves, faceGender, ...mehr };
     for (const t of KOERPER) netze[t].verforme(gewichte(w));
     frisur.forme(w, gewichte(w));
     return frisur.geometrie.getAttribute("position").array;
@@ -129,9 +131,25 @@ describe("Frisur", () => {
     for (let i = 1; i < enden.length; i++) expect(enden[i]).toBeLessThan(enden[i - 1] - 0.15);
   });
 
+  it("steht mit mehr Volumen weiter ab", () => {
+    // Mittlerer Abstand vom Scheitelpunkt aus, nur oberhalb der Ohren.
+    const abstand = (hairVolume: number) => {
+      const p = forme(0.5, 0, 0.5, { hairVolume });
+      let [summe, zahl] = [0, 0];
+      for (let i = 0; i < p.length; i += 3) {
+        if (p[i + 1] < 0.2) continue;
+        summe += Math.hypot(p[i], p[i + 1] - 0.12, p[i + 2] + 0.38);
+        zahl++;
+      }
+      return summe / zahl;
+    };
+    expect(abstand(0.5)).toBeGreaterThan(abstand(0) + 0.01);
+    expect(abstand(1)).toBeGreaterThan(abstand(0.5) + 0.03);
+  });
+
   it("lässt das Gesicht in jeder Länge frei", () => {
-    for (const l of [0.25, 0.5, 0.75, 1]) for (const wellen of [0, 1]) {
-      const p = forme(l, wellen);
+    for (const l of [0.25, 0.5, 0.75, 1]) for (const wellen of [0, 1]) for (const hairVolume of [0, 1]) {
+      const p = forme(l, wellen, 0.5, { hairVolume, hairStrands: 1 - hairVolume });
       let verdeckt = 0;
       for (let i = 0; i < p.length; i += 3) {
         if (Math.abs(p[i]) < 0.28 && p[i + 1] > -0.5 && p[i + 1] < 0.3 && p[i + 2] > -0.1) verdeckt++;

@@ -1,6 +1,6 @@
 # FaceMakerAI
 
-Nachfolger von [FaceMaker](https://github.com/valentin-schwind/facemaker): Gesichter mit 39 Reglern gestalten,
+Nachfolger von [FaceMaker](https://github.com/valentin-schwind/facemaker): Gesichter mit 41 Reglern gestalten,
 als 3D-Modell und als realistisches KI-Gesicht zu denselben Werten.
 
 - **3D-Modell:** läuft komplett im Browser und reagiert sofort. Form und Aussehen entsprechen dem alten FaceMaker.
@@ -75,12 +75,12 @@ Augen verzerrt.
 
 `web/src/frisur.ts` lässt 5.000 schmale Strähnen aus der Kopfhaut wachsen, kämmt sie von einem Seitenscheitel weg und
 lässt sie über Kopf und Schultern nach vorn oder hinten fallen. Das Gesicht bleibt frei. Haarlänge und Wellen stehen auch im Text für das
-Bildmodell, die Haarfarbe gilt für Kopfhaut und Strähnen. Steht die Haarlänge ganz links, ist das Haar wie im alten
-FaceMaker zurückgekämmt, und Wellen haben keine Wirkung.
+Bildmodell, Strähnen (Bündelung) und Volumen wirken über die Form, die Haarfarbe gilt für Kopfhaut und Strähnen. Steht die Haarlänge ganz links, ist das Haar wie im alten
+FaceMaker zurückgekämmt, und Wellen, Strähnen und Volumen haben keine Wirkung.
 
 ### Unterschiede zum alten FaceMaker
 
-- Haarlänge und Wellen sind neu. Links und Dateien von früher gelten weiter, das Haar ist dort zurückgekämmt.
+- Das Fenster „Haare“ mit Haarlänge, Wellen, Strähnen und Volumen ist neu. Links und Dateien von früher gelten weiter, das Haar ist dort zurückgekämmt.
 - Die Schattierung folgt der Verformung. Früher blieb sie bei jeder Form die des Durchschnittsgesichts.
 - Haarfarben gehen ohne durchscheinende Haut ineinander über.
 - Studie, Fragebogen und das Speichern von Nutzerdaten sind nicht enthalten.
