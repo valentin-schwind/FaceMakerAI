@@ -1,0 +1,375 @@
+/** Das 3D-Gesicht: Laden, Verformen, Bemalen, Kamera und Ausgabe von Bildern. */
+
+import {
+  CanvasTexture, Color, MeshBasicMaterial, DirectionalLight, DoubleSide, FrontSide, LinearSRGBColorSpace, Mesh, NoColorSpace, PerspectiveCamera,
+  Raycaster, Scene, ShaderMaterial, UniformsLib, UniformsUtils, Vector2, Vector3, WebGLRenderer, PCFShadowMap,
+  SRGBColorSpace, Group, MeshStandardMaterial,
+} from "three";
+import { TEILE, TEXTUREN, ebenen, gewichte, iris, makeup, ohneMakeup, type Ebene, type Teil } from "./gesicht";
+import { baueNetze, type Netz } from "./modelle";
+import { REGLER, type Blick, type Gruppe, type Werte } from "./regler";
+import { FRAGMENT, TIEFE_FRAGMENT, TIEFE_VERTEX, VERTEX } from "./shader";
+
+export type Licht = "rechts" | "links" | "mitte";
+/** Ausschnitt beider Porträts. Weiter weg kommen Nase und Augen im KI-Bild zu schwach an. */
+export const FRONTAL: Blick = { drehung: 0, neigung: 0, bildwinkel: 7.4, hoehe: -8 };
+/** Seitenverhältnis der Porträts, Breite zu Höhe. */
+const FORMAT = 4 / 5;
+
+const ABSTAND = 1000;
+const GROESSE = 100;
+const RAD = Math.PI / 180;
+const FLAECHE: Record<Teil, number> = { face: 1000, lashes: 1000, eyes: 512, shirt: 1000 };
+
+/** Materialwerte des alten FaceMaker, siehe shader.ts. */
+const MATERIAL: Record<Teil, { defines: Record<string, string>; relief?: string }> = {
+  face: { defines: { HAUT: "", RELIEF: "0.5" } },
+  eyes: { defines: { SPIEGELUNG: "0.0068", SCHAERFE: "1900.0", RELIEF: "0.05", ABDUNKELN: "0.9" }, relief: "eye_grey" },
+  lashes: { defines: { SPIEGELUNG: "0.0044", SCHAERFE: "30.0" } },
+  shirt: { defines: { SPIEGELUNG: "0.0044", SCHAERFE: "25.0", METALL: "", RELIEF: "0.3" } },
+};
+
+export class Gesichtsszene {
+  readonly renderer: WebGLRenderer;
+  private readonly szene = new Scene();
+  private readonly kamera = new PerspectiveCamera(FRONTAL.bildwinkel, FORMAT, 10, 3000);
+  private readonly sonne = new DirectionalLight(0xffffff, 1);
+  private readonly hauptlicht = { value: new Vector3(300, 150, 500) };
+  private readonly punktlicht = { value: new Vector3(-300, 100, 50) };
+  private readonly tiefe = new ShaderMaterial({ vertexShader: TIEFE_VERTEX, fragmentShader: TIEFE_FRAGMENT });
+  private readonly texturen = {} as Record<Teil, CanvasTexture<HTMLCanvasElement>>;
+  private readonly flaechen = {} as Record<Teil, CanvasRenderingContext2D>;
+  private readonly meshes = {} as Record<Teil, Mesh>;
+  private readonly letzteEbenen: Partial<Record<Teil, string>> = {};
+  private ist: Blick = { ...FRONTAL };
+  private ziel: Blick = { ...FRONTAL };
+  private werte: Werte | null = null;
+  private readonly farbflaeche = Object.assign(document.createElement("canvas"), { width: 1000, height: 1000 })
+    .getContext("2d")!;
+  private readonly farbtextur = this.alsTextur(this.farbflaeche.canvas);
+  private readonly nurFarbe = new MeshBasicMaterial({ map: this.farbtextur, transparent: true });
+  private readonly nurVerdecken = new MeshBasicMaterial({ colorWrite: false });
+  private angefordert = false;
+  private letzteZeit = 0;
+
+  private constructor(
+    leinwand: HTMLCanvasElement,
+    private readonly netze: Record<Teil, Netz>,
+    private readonly bilder: Map<string, ImageBitmap>,
+  ) {
+    this.renderer = new WebGLRenderer({ canvas: leinwand, antialias: true, alpha: true });
+    // Der Shader gibt fertige Bildschirmfarben aus, three.js soll nichts mehr umrechnen.
+    this.renderer.outputColorSpace = LinearSRGBColorSpace;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFShadowMap;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+    const s = this.sonne;
+    s.castShadow = true;
+    s.shadow.mapSize.set(2048, 2048);
+    s.shadow.camera.near = 200;
+    s.shadow.camera.far = 1500;
+    s.shadow.camera.left = s.shadow.camera.bottom = -350;
+    s.shadow.camera.right = s.shadow.camera.top = 350;
+    s.shadow.normalBias = 1.5;
+    s.shadow.bias = -0.002;
+    this.szene.add(s, s.target);
+
+    for (const teil of TEILE) this.baueTeil(teil);
+    this.setzeLicht("rechts");
+  }
+
+  static async lade(leinwand: HTMLCanvasElement, fortschritt: (anteil: number) => void): Promise<Gesichtsszene> {
+    let fertig = 0;
+    const gesamt = TEXTUREN.length + 2;
+    const hole = async (pfad: string) => {
+      const antwort = await fetch(`assets/${pfad}`);
+      if (!antwort.ok) throw new Error(`${pfad}: ${antwort.status}`);
+      return antwort;
+    };
+    const zaehle = <T>(p: Promise<T>) => p.then((x) => (fortschritt(++fertig / gesamt), x));
+    const [angaben, daten, ...bilder] = await Promise.all([
+      zaehle(hole("modelle.json").then((a) => a.json())),
+      zaehle(hole("modelle.bin").then((a) => a.arrayBuffer())),
+      ...TEXTUREN.map((n) =>
+        zaehle(hole(`texturen/${n}.webp`).then((a) => a.blob()).then((b) => createImageBitmap(b)))),
+    ]);
+    const nachName = new Map(TEXTUREN.map((n, i) => [n, bilder[i] as ImageBitmap]));
+    return new Gesichtsszene(leinwand, baueNetze(angaben, daten as ArrayBuffer), nachName);
+  }
+
+  setzeWerte(werte: Werte): void {
+    this.wendeAn(werte);
+    this.zeichneBald();
+  }
+
+  private wendeAn(werte: Werte): void {
+    this.werte = werte;
+    const g = gewichte(werte);
+    for (const teil of TEILE) {
+      this.netze[teil].verforme(g);
+      this.bemale(teil, werte);
+    }
+  }
+
+  setzeLicht(licht: Licht): void {
+    const x = licht === "rechts" ? 300 : licht === "links" ? -300 : 0;
+    this.hauptlicht.value.x = x;
+    this.punktlicht.value.x = -x;
+    this.sonne.position.copy(this.hauptlicht.value);
+    this.zeichneBald();
+  }
+
+  /** Kamera sanft auf einen neuen Blick führen. */
+  blicke(ziel: Partial<Blick>): void {
+    this.ziel = { ...this.ziel, ...ziel };
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) this.ist = { ...this.ziel };
+    this.zeichneBald();
+  }
+
+  get blick(): Blick {
+    return this.ziel;
+  }
+
+  groesse(breite: number, hoehe: number): void {
+    this.renderer.setSize(breite, hoehe, false);
+    this.kamera.aspect = breite / hoehe;
+    this.zeichneBald();
+  }
+
+  zeichneBald(): void {
+    if (this.angefordert) return;
+    this.angefordert = true;
+    requestAnimationFrame((zeit) => {
+      this.angefordert = false;
+      const vergangen = Math.min(50, zeit - this.letzteZeit);
+      this.letzteZeit = zeit;
+      if (this.naehere(1 - Math.exp(-vergangen / 130))) this.zeichneBald();
+      this.zeichne();
+    });
+  }
+
+  zeichne(): void {
+    this.stelleKamera(this.kamera, this.ist);
+    this.renderer.render(this.szene, this.kamera);
+  }
+
+  /** Porträt und Tiefenkarte in fester Breite, als Vorlage für das Bildmodell oder zum Speichern. */
+  aufnahme(breite: number, blick: Blick, hintergrund: number | null, mitTiefe: boolean) {
+    const r = this.renderer;
+    let bild = "";
+    let tiefe = "";
+    r.setClearColor(new Color().setHex(hintergrund ?? 0, LinearSRGBColorSpace), hintergrund === null ? 0 : 1);
+    this.rendere(breite, breite / FORMAT, blick, (kamera) => {
+      bild = r.domElement.toDataURL("image/png");
+      if (!mitTiefe) return;
+      r.setClearColor(0, 1);
+      this.szene.overrideMaterial = this.tiefe;
+      r.render(this.szene, kamera);
+      this.szene.overrideMaterial = null;
+      tiefe = r.domElement.toDataURL("image/png");
+    });
+    this.zeichne();
+    return { bild, tiefe };
+  }
+
+  /** Vorlage für das Bildmodell: ungeschminkt, denn das Make-up kommt erst danach darüber. */
+  vorlage(breite: number, werte: Werte, blick: Blick, hintergrund: number) {
+    return this.mitWerten(ohneMakeup(werte), () => this.aufnahme(breite, blick, hintergrund, true));
+  }
+
+  /**
+   * Legt Augenfarbe und Make-up auf ein fertiges KI-Bild. Das Bildmodell schwächt beides stark ab. Weil die
+   * Tiefenkarte das Gesicht an seinem Platz hält, lassen sich die Farbebenen des 3D-Modells passgenau auflegen.
+   * `form` und `blick` müssen die des KI-Bildes sein, `farben` sind die aktuellen Reglerwerte.
+   */
+  faerbe(ziel: CanvasRenderingContext2D, form: Werte, farben: Werte, blick: Blick): void {
+    const { width, height } = ziel.canvas;
+    this.mitWerten({ ...form, eyeColor: farben.eyeColor }, () => {
+      const auflegen = (teil: Teil, ebenen: Ebene[], grund: string | null, mischung: GlobalCompositeOperation, a: number) => {
+        const f = this.farbflaeche;
+        f.globalAlpha = 1;
+        f.globalCompositeOperation = "copy";
+        f.fillStyle = grund ?? "transparent";
+        f.fillRect(0, 0, f.canvas.width, f.canvas.height);
+        this.male(f, ebenen, f.canvas.width);
+        this.farbtextur.needsUpdate = true;
+        // Alle übrigen Teile bleiben unsichtbar, verdecken aber, was hinter ihnen liegt.
+        const alte = TEILE.map((t) => this.meshes[t].material);
+        for (const t of TEILE) this.meshes[t].material = t === teil ? this.nurFarbe : this.nurVerdecken;
+        this.meshes.lashes.visible = false;
+        this.rendere(width, height, blick, () => {
+          ziel.save();
+          ziel.globalCompositeOperation = mischung;
+          ziel.globalAlpha = a;
+          ziel.filter = `blur(${width / 640}px)`;
+          ziel.drawImage(this.renderer.domElement, 0, 0);
+          ziel.restore();
+        });
+        this.meshes.lashes.visible = true;
+        TEILE.forEach((t, i) => { this.meshes[t].material = alte[i]; });
+      };
+      auflegen("eyes", iris(farben), null, "color", 0.75);
+      const schminke = makeup(farben).filter((e) => e.deckkraft > 0.001);
+      if (schminke.length) auflegen("face", schminke, "#fff", "multiply", 1);
+    });
+    this.zeichne();
+  }
+
+  /** Führt etwas mit anderen Werten aus und stellt danach den sichtbaren Stand wieder her. */
+  private mitWerten<T>(werte: Werte, tu: () => T): T {
+    const vorher = this.werte;
+    if (JSON.stringify(vorher) === JSON.stringify(werte)) return tu();
+    this.wendeAn(werte);
+    try {
+      return tu();
+    } finally {
+      if (vorher) this.wendeAn(vorher);
+    }
+  }
+
+  private rendere(breite: number, hoehe: number, blick: Blick, danach: (kamera: PerspectiveCamera) => void): void {
+    const r = this.renderer;
+    const alteGroesse = r.getSize(new Vector2());
+    const altesVerhaeltnis = r.getPixelRatio();
+    const kamera = this.kamera.clone();
+    kamera.aspect = breite / hoehe;
+    this.stelleKamera(kamera, blick);
+    r.setPixelRatio(1);
+    r.setSize(breite, hoehe, false);
+    r.render(this.szene, kamera);
+    danach(kamera);
+    r.setClearColor(0, 0);
+    r.setPixelRatio(altesVerhaeltnis);
+    r.setSize(alteGroesse.x, alteGroesse.y, false);
+  }
+
+  /** Welche Reglergruppe gehört zu der Stelle im Gesicht? Koordinaten von -1 bis 1. */
+  gruppeBei(x: number, y: number): Gruppe | null {
+    const strahl = new Raycaster();
+    strahl.setFromCamera(new Vector2(x, y), this.kamera);
+    const treffer = strahl.intersectObjects(TEILE.map((t) => this.meshes[t]))[0];
+    if (!treffer?.face) return null;
+    if (treffer.object === this.meshes.eyes || treffer.object === this.meshes.lashes) return "eyes";
+    if (treffer.object !== this.meshes.face) return "general";
+    const gruppen = new Map<string, Gruppe>();
+    for (const r of REGLER) {
+      if (r.art === "zweiseitig") for (const n of [r.unten, r.oben]) gruppen.set(n, r.gruppe);
+      else if (r.art === "formfolge") for (const n of r.formen) if (n) gruppen.set(n, r.gruppe);
+    }
+    const morph = this.netze.face.staerksterMorph(treffer.face.a, gruppen.keys());
+    return (morph && gruppen.get(morph)) || "general";
+  }
+
+  /** Das aktuelle Gesicht als GLB-Datei mit Texturen, z. B. für Blender oder Unity. */
+  async alsGlb(): Promise<ArrayBuffer> {
+    const { GLTFExporter } = await import("three/addons/exporters/GLTFExporter.js");
+    const gruppe = new Group();
+    gruppe.name = "FaceMakerAI";
+    for (const teil of TEILE) {
+      const textur = new CanvasTexture(this.flaechen[teil].canvas);
+      textur.colorSpace = SRGBColorSpace;
+      const durchsichtig = teil === "lashes";
+      const geometrie = this.netze[teil].geometrie.clone();
+      geometrie.normalizeNormals();
+      const mesh = new Mesh(geometrie, new MeshStandardMaterial({
+        map: textur, metalness: 0, roughness: teil === "eyes" ? 0.1 : teil === "shirt" ? 1 : 0.55,
+        transparent: durchsichtig, side: durchsichtig ? DoubleSide : FrontSide,
+      }));
+      mesh.name = teil;
+      gruppe.add(mesh);
+    }
+    return (await new GLTFExporter().parseAsync(gruppe, { binary: true })) as ArrayBuffer;
+  }
+
+  private baueTeil(teil: Teil): void {
+    const flaeche = document.createElement("canvas");
+    flaeche.width = flaeche.height = FLAECHE[teil];
+    this.flaechen[teil] = flaeche.getContext("2d")!;
+    this.texturen[teil] = this.alsTextur(flaeche);
+
+    const m = MATERIAL[teil];
+    let relief = this.texturen[teil];
+    if (m.relief) {
+      const bild = this.bilder.get(m.relief)!;
+      const f = document.createElement("canvas");
+      [f.width, f.height] = [bild.width, bild.height];
+      f.getContext("2d")!.drawImage(bild, 0, 0);
+      relief = this.alsTextur(f);
+    }
+    const durchsichtig = teil === "lashes";
+    const material = new ShaderMaterial({
+      vertexShader: VERTEX,
+      fragmentShader: FRAGMENT,
+      defines: m.defines,
+      lights: true,
+      transparent: durchsichtig,
+      side: durchsichtig ? DoubleSide : FrontSide,
+      uniforms: UniformsUtils.clone(UniformsLib.lights),
+    });
+    material.uniforms.tFarbe = { value: this.texturen[teil] };
+    material.uniforms.tRelief = { value: relief };
+    material.uniforms.hauptlicht = this.hauptlicht;
+    material.uniforms.punktlicht = this.punktlicht;
+
+    const mesh = new Mesh(this.netze[teil].geometrie, material);
+    mesh.scale.setScalar(GROESSE);
+    mesh.castShadow = !durchsichtig;
+    mesh.receiveShadow = true;
+    this.meshes[teil] = mesh;
+    this.szene.add(mesh);
+  }
+
+  private alsTextur(flaeche: HTMLCanvasElement): CanvasTexture<HTMLCanvasElement> {
+    const t = new CanvasTexture(flaeche);
+    t.colorSpace = NoColorSpace;
+    t.anisotropy = 4;
+    return t;
+  }
+
+  private bemale(teil: Teil, werte: Werte): void {
+    const liste = ebenen(teil, werte);
+    const schluessel = JSON.stringify(liste);
+    if (this.letzteEbenen[teil] === schluessel) return;
+    this.letzteEbenen[teil] = schluessel;
+    const f = this.flaechen[teil];
+    this.male(f, liste);
+    this.texturen[teil].needsUpdate = true;
+  }
+
+  /** Zeichnet Texturebenen übereinander, auf Wunsch auf eine feste Größe gebracht. */
+  private male(f: CanvasRenderingContext2D, liste: Ebene[], kante?: number): void {
+    for (const e of liste) {
+      const bild = this.bilder.get(e.bild)!;
+      f.globalAlpha = Math.min(1, e.deckkraft);
+      f.globalCompositeOperation = e.mischung;
+      f.drawImage(bild, 0, 0, kante ?? bild.width, kante ?? bild.height);
+    }
+  }
+
+  private stelleKamera(kamera: PerspectiveCamera, b: Blick): void {
+    const d = b.drehung * RAD;
+    const n = b.neigung * RAD;
+    kamera.position.set(
+      ABSTAND * Math.sin(d) * Math.cos(n), ABSTAND * Math.sin(n), ABSTAND * Math.cos(d) * Math.cos(n));
+    // Der Bildwinkel gilt für die Breite.
+    const halb = Math.tan((b.bildwinkel * RAD) / 2) / kamera.aspect;
+    kamera.fov = (2 * Math.atan(halb)) / RAD;
+    kamera.lookAt(0, b.hoehe, 0);
+    kamera.updateProjectionMatrix();
+    kamera.updateMatrixWorld();
+  }
+
+  private naehere(anteil: number): boolean {
+    let unterwegs = false;
+    for (const k of ["drehung", "neigung", "bildwinkel", "hoehe"] as const) {
+      const rest = this.ziel[k] - this.ist[k];
+      if (Math.abs(rest) < 0.01) this.ist[k] = this.ziel[k];
+      else {
+        this.ist[k] += rest * anteil;
+        unterwegs = true;
+      }
+    }
+    return unterwegs;
+  }
+}

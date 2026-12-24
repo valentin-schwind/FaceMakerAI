@@ -1,0 +1,8 @@
+torch>=2.7
+diffusers>=0.35
+transformers>=4.50
+accelerate
+peft
+fastapi
+uvicorn
+pillow

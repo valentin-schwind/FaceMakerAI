@@ -1,0 +1,238 @@
+/* Ein Fotostudio: neutraler grauer Hintergrund für beide Porträts, damit nichts die Hautfarben verfälscht.
+   Einzige kräftige Farbe ist das Lippenrot, es markiert, was verändert wurde. */
+:root {
+  color-scheme: light;
+  --papier: #f6f5f3;
+  --linie: #d9d6d1;
+  --tinte: #1f1c1b;
+  --leise: #66605c;
+  --rot: #9c2f3c;
+  --studio: #9a9a9a;
+  --spur: #c4c0bb;
+}
+
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / 372px minmax(0, 1fr);
+  grid-template-areas: "leiste leiste" "feld buehne";
+  background: var(--papier);
+  color: var(--tinte);
+  font: 15px/1.4 "Schibsted Grotesk Variable", system-ui, sans-serif;
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 7px;
+  min-height: 36px;
+  padding: 0 12px;
+  cursor: pointer;
+}
+button:hover { background: #0000000f; }
+button:disabled { opacity: 0.35; cursor: default; background: none; }
+:focus-visible { outline: 2px solid var(--rot); outline-offset: 2px; }
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; }
+
+/* Kopfleiste */
+#leiste {
+  grid-area: leiste;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding: 8px 12px 8px 20px;
+  border-bottom: 1px solid var(--linie);
+}
+h1 { margin: 0; font-size: 20px; font-weight: 750; letter-spacing: -0.02em; }
+.werkzeuge { display: flex; align-items: center; gap: 2px; }
+.paar { flex: none; display: flex; margin-right: 6px; }
+.paar button { padding: 0 8px; }
+#sichern { anchor-name: --sichern; }
+#sichern-menue {
+  position-anchor: --sichern;
+  inset: auto;
+  top: 54px;
+  right: 12px;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--linie);
+  border-radius: 10px;
+  background: #fff;
+  color: inherit;
+  box-shadow: 0 10px 30px #0000002e;
+}
+#sichern-menue button { display: block; width: 100%; text-align: left; min-height: 40px; }
+#sichern-menue hr { border: 0; border-top: 1px solid var(--linie); margin: 6px; }
+
+/* Regler */
+#bedienfeld {
+  grid-area: feld;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--linie);
+  min-height: 0;
+}
+#gruppen { display: flex; flex-wrap: wrap; gap: 2px; padding: 8px 12px; border-bottom: 1px solid var(--linie); }
+#gruppen button { min-height: 32px; padding: 0 7px; font-size: 14px; color: var(--leise); }
+#gruppen button[aria-current] { color: var(--papier); background: var(--tinte); }
+#regler { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 24px; scrollbar-width: thin; }
+section { padding: 0 20px 10px; transition: background 0.5s; }
+/* Auch die letzte Gruppe soll bis ganz nach oben rollen können. */
+section:last-child { min-height: 100%; }
+section.gewaehlt { background: #9c2f3c14; transition: none; }
+h2 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 -20px;
+  padding: 14px 20px 6px;
+  background: linear-gradient(var(--papier) 82%, transparent);
+  font-size: 17px;
+  font-weight: 700;
+}
+.zeile {
+  display: grid;
+  grid-template-columns: 1fr auto 30px;
+  align-items: center;
+  column-gap: 6px;
+  padding: 5px 0 9px;
+}
+.zeile label { font-weight: 550; }
+.zeile output { color: var(--leise); font-size: 14px; font-variant-numeric: tabular-nums; }
+.geaendert output { color: var(--rot); font-weight: 600; }
+.zeile .neu { visibility: hidden; min-height: 28px; padding: 0 6px; color: var(--leise); }
+.geaendert .neu { visibility: visible; }
+.zeile .neu svg { width: 17px; height: 17px; }
+.zeile input { grid-column: 1 / -1; }
+.zeile small { font-size: 13px; line-height: 1.2; color: var(--leise); grid-row: 3; grid-column: 1; }
+.zeile small:last-child { grid-column: 2 / -1; text-align: right; }
+
+input[type="range"] {
+  --knopf: 20px;
+  appearance: none;
+  width: 100%;
+  height: 26px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--verlauf, var(--spur)); }
+input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--verlauf, var(--spur)); }
+.farbig input::-webkit-slider-runnable-track { height: 10px; border-radius: 5px; }
+.farbig input::-moz-range-track { height: 10px; border-radius: 5px; }
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--knopf);
+  height: var(--knopf);
+  margin-top: -8px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--tinte);
+  box-shadow: 0 1px 4px #0006;
+}
+.farbig input::-webkit-slider-thumb { margin-top: -5px; }
+input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--tinte);
+  box-shadow: 0 1px 4px #0006;
+}
+.geaendert input::-webkit-slider-thumb { background: var(--rot); }
+.geaendert input::-moz-range-thumb { background: var(--rot); }
+
+/* Die beiden Porträts, wie zwei Abzüge an einer hellen Wand */
+#buehne {
+  --kopf: 56px;
+  grid-area: buehne;
+  container-type: size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: #e3e0db;
+}
+figure { margin: 0; width: min(50cqw - 24px, (100cqh - var(--kopf) - 32px) * 0.8); }
+.portraet { position: relative; aspect-ratio: 4 / 5; background: var(--studio); overflow: hidden; }
+#gesicht { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; outline-offset: -4px; }
+#gesicht:active { cursor: grabbing; }
+#ki-bild { display: block; width: 100%; height: 100%; object-fit: cover; }
+figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  min-height: var(--kopf);
+  font-weight: 650;
+}
+.knoepfe { margin-left: auto; display: flex; gap: 2px; font-weight: 450; }
+figcaption button { padding: 0 10px; }
+figcaption button[aria-pressed="true"] { background: #1f1c1b1f; }
+#ki-status { font-weight: 450; color: var(--leise); }
+[data-zustand="rechnet"]::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--rot), transparent) 0 0 / 40% 100% no-repeat;
+  animation: laufen 1.2s linear infinite;
+}
+@keyframes laufen { from { background-position: -70% 0; } to { background-position: 170% 0; } }
+#ki-hinweis { position: absolute; inset: 0; margin: auto; height: fit-content; max-width: 380px; padding: 24px; line-height: 1.5; text-wrap: pretty; }
+
+#ladebalken { position: absolute; inset: 0; display: grid; place-content: center; gap: 10px; width: min(260px, 80%); margin: auto; text-align: center; }
+#ladebalken p { margin: 0; }
+#ladebalken div { height: 4px; border-radius: 2px; background: #0003; overflow: hidden; }
+#ladebalken i { display: block; height: 100%; width: var(--anteil, 0%); background: var(--tinte); }
+#ladebalken.fehler div { display: none; }
+
+#meldung {
+  z-index: 5;
+  position: fixed;
+  inset: auto auto 72px 50%;
+  translate: -50% 0;
+  padding: 10px 18px;
+  border-radius: 8px;
+  background: var(--tinte);
+  color: #fff;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+#meldung.sichtbar { opacity: 1; }
+
+@media (max-width: 1100px) {
+  body { grid-template-columns: 330px minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  body {
+    grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
+    grid-template-areas: "leiste" "buehne" "feld";
+  }
+  #leiste { display: block; padding: 8px 0 0 16px; }
+  .werkzeuge { overflow-x: auto; scrollbar-width: none; margin-left: -8px; }
+  .werkzeuge button { flex: none; padding: 0 8px; min-height: 44px; outline-offset: -2px; }
+  #buehne { --kopf: 88px; container-type: inline-size; align-items: start; gap: 8px; padding: 8px 8px 0; }
+  figure { width: calc(50cqw - 12px); max-width: 260px; }
+  figcaption { align-content: start; padding-top: 6px; }
+  .knoepfe { margin: 0 0 0 -8px; width: 100%; }
+  figcaption button { padding: 0 8px; min-height: 44px; }
+  #kamera { display: none; }
+  #bedienfeld { border: 0; }
+  #gruppen { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  #gruppen button { flex: none; min-height: 44px; }
+  #ki-hinweis { font-size: 13px; padding: 10px; line-height: 1.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, ::after { animation: none !important; transition: none !important; }
+}

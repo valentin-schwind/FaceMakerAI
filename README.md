@@ -1,1 +1,70 @@
 # FaceMakerAI
+
+Nachfolger von [FaceMaker](https://github.com/valentin-schwind/facemaker): Gesichter mit 37 Reglern gestalten,
+links als 3D-Modell, rechts daneben als realistisches KI-Gesicht zu denselben Werten.
+
+- **3D-Modell:** läuft komplett im Browser und reagiert sofort. Form und Aussehen entsprechen dem alten FaceMaker.
+- **KI-Gesicht:** kommt vom Bildserver (`server/`). Er braucht für flüssiges Arbeiten eine Grafikkarte. Ohne ihn läuft
+  die Seite trotzdem, nur das rechte Porträt bleibt leer.
+
+## Starten
+
+Voraussetzungen: [Node.js](https://nodejs.org) ab Version 22 und Python 3.11 bis 3.13.
+
+    cd web
+    npm install
+    npm run build
+    cd ..
+    python -m venv .venv
+    .venv\Scripts\activate              # Linux und macOS: source .venv/bin/activate
+    pip install torch --index-url https://download.pytorch.org/whl/cu128
+    pip install -r server/requirements.txt
+    python server/app.py
+
+Danach http://127.0.0.1:8000 öffnen. Beim ersten Start lädt der Server etwa 5 GB Modelle herunter, das 3D-Modell ist
+sofort bedienbar.
+
+Unter Windows ist die Zeile mit `--index-url` wichtig, sonst installiert `pip` ein PyTorch ohne Unterstützung für die
+Grafikkarte. Karten der RTX-50-Reihe brauchen mindestens `cu128`.
+
+Der Server ist nur auf dem eigenen Rechner erreichbar. Mit `--host 0.0.0.0` öffnet er sich für das ganze Netzwerk, eine
+Anmeldung gibt es nicht.
+
+## Entwickeln
+
+    python server/app.py                # Bildserver auf Port 8000
+    cd web && npm run dev               # Seite mit sofortiger Aktualisierung, reicht /api an Port 8000 weiter
+
+    cd web && npm test
+    cd server && python -m pytest       # braucht zusätzlich pytest und httpx
+
+## Aufbau
+
+| Ort | Inhalt |
+|---|---|
+| `web/src/regler.ts` | alle Regler als Daten: Namen, Enden, Formen, Kamerablick |
+| `web/src/gesicht.ts` | Reglerwerte zu Morphgewichten und Texturebenen |
+| `web/src/modelle.ts`, `shader.ts`, `szene.ts` | Verformung, Hautschattierung, Darstellung |
+| `web/src/ki.ts` | hält das KI-Gesicht auf dem Stand der Regler |
+| `server/bildmodell.py` | Rendering und Tiefenkarte zu realistischem Bild |
+| `tools/assets_konvertieren.py` | erzeugt `web/public/assets` aus dem alten Repo |
+
+### Wie das KI-Gesicht entsteht
+
+Die Seite schickt das gerenderte Gesicht und seine Tiefenkarte an den Server. Stable Diffusion 1.5 (Realistic Vision 5.1)
+macht daraus ein realistisches Bild, die Tiefenkarte hält dabei die Form fest. Geschlecht, Haut-, Haar- und Augenfarbe
+stehen zusätzlich im Text, zwischen zwei Stufen werden die Textvektoren gemischt. Make-up und Augenfarbe schwächt das
+Modell stark ab, deshalb legt die Seite sie danach aus dem 3D-Modell darüber. Make-up wirkt so ohne neues Bild.
+
+### Unterschiede zum alten FaceMaker
+
+- Die Schattierung folgt der Verformung. Früher blieb sie bei jeder Form die des Durchschnittsgesichts.
+- Haarfarben gehen ohne durchscheinende Haut ineinander über.
+- Studie, Fragebogen und das Speichern von Nutzerdaten sind nicht enthalten.
+
+Die Reglerwerte heißen wie im alten Datensatz und haben denselben Bereich von 0 bis 1.
+
+## Herkunft
+
+Modelle und Texturen stammen aus dem alten FaceMaker (GPL v2). Die Schrift Schibsted Grotesk steht unter der SIL Open
+Font License, das Bildmodell unter der CreativeML OpenRAIL-M.

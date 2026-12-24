@@ -1,0 +1,112 @@
+"""Macht aus dem gerenderten FaceMaker-Gesicht ein realistisches Bild.
+
+Kein eigenes Training: Das Rendering ist das Startbild, die Tiefenkarte steuert ein fertiges Bildmodell
+(Stable Diffusion 1.5 mit Realistic Vision 5.1, Depth-ControlNet und LCM). Der Seed bleibt fest, damit
+sich beim Ziehen an einem Regler nur das ändert, was der Regler ändert. Make-up und Augenfarbe legt die
+Webseite danach selbst darüber (web/src/szene.ts), das Bildmodell übernimmt sie zu schwach.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+from dataclasses import dataclass
+
+import torch
+from diffusers import AutoencoderKL, ControlNetModel, LCMScheduler, StableDiffusionControlNetImg2ImgPipeline
+from PIL import Image
+
+BREITE = 512
+
+# Beschreibungen an den Stufen der Regler. Dazwischen werden die Textvektoren gemischt, nicht die Wörter
+# umgeschaltet. So springt das Gesicht nicht, wenn ein Regler eine Stufe überschreitet.
+GESCHLECHT = ["woman", "man"]
+HAUT = ["very dark brown skin", "tan skin", "very pale skin"]
+HAARE = ["black", "brown", "medium blonde", "ginger red", "light platinum blonde"]
+AUGEN = ["black", "brown", "amber", "vivid green", "deep blue", "bright light blue", "light grey"]
+
+PROMPT = (
+    "RAW photo, passport portrait of an adult {geschlecht}, 30 years old, {haut}, "
+    "short {haare} hair combed back, {augen} eyes, neutral expression, natural skin texture, pores, "
+    "grey t-shirt, plain grey background, soft daylight, 85mm, photorealistic"
+)
+
+
+@dataclass(frozen=True)
+class Einstellungen:
+    staerke: float = 0.4  # wie weit sich das Bild vom Rendering lösen darf
+    steuerung: float = 1.3  # wie streng die Tiefenkarte gilt
+    schritte: int = 15  # davon wird der Anteil `staerke` gerechnet
+    seed: int = 7
+
+
+def zwischen(wert: float, stufen: list[str]) -> list[tuple[str, float]]:
+    """Die ein oder zwei benachbarten Stufen mit ihren Anteilen."""
+    x = min(1.0, max(0.0, wert)) * (len(stufen) - 1)
+    i = min(int(x), len(stufen) - 2)
+    paare = [(stufen[i], 1 - (x - i)), (stufen[i + 1], x - i)]
+    return [(s, a) for s, a in paare if a > 1e-6]
+
+
+def beschreibungen(werte: dict[str, float]) -> list[tuple[str, float]]:
+    """Alle nötigen Prompts mit Gewichten, die zusammen 1 ergeben."""
+    achsen = [
+        zwischen(werte.get("faceGender", 0.5), GESCHLECHT),
+        zwischen(werte.get("skinColor", 0.5), HAUT),
+        zwischen(werte.get("hairColor", 0.5), HAARE),
+        zwischen(werte.get("eyeColor", 1 / 6), AUGEN),
+    ]
+    namen = ["geschlecht", "haut", "haare", "augen"]
+    ergebnis = []
+    for wahl in itertools.product(*achsen):
+        prompt = PROMPT.format(**{name: wort for name, (wort, _) in zip(namen, wahl)})
+        ergebnis.append((prompt, math.prod(anteil for _, anteil in wahl)))
+    return ergebnis
+
+
+class Bildmodell:
+    def __init__(self, einstellungen: Einstellungen = Einstellungen()):
+        self.einstellungen = einstellungen
+        self.geraet = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+        self.name = torch.cuda.get_device_name() if self.geraet == "cuda" else self.geraet.upper()
+        typ = torch.float16 if self.geraet == "cuda" else torch.float32
+
+        steuernetz = ControlNetModel.from_pretrained(
+            "lllyasviel/control_v11f1p_sd15_depth", variant="fp16", torch_dtype=typ)
+        # Dieser Decoder verträgt halbe Genauigkeit, der eingebaute liefert damit gelegentlich schwarze Bilder.
+        vae = AutoencoderKL.from_pretrained("stabilityai/sd-vae-ft-mse", torch_dtype=typ)
+        self.pipe = StableDiffusionControlNetImg2ImgPipeline.from_pretrained(
+            "SG161222/Realistic_Vision_V5.1_noVAE", controlnet=steuernetz, vae=vae,
+            safety_checker=None, feature_extractor=None, requires_safety_checker=False, torch_dtype=typ)
+        self.pipe.load_lora_weights(
+            "latent-consistency/lcm-lora-sdv1-5", weight_name="pytorch_lora_weights.safetensors")
+        self.pipe.fuse_lora()
+        self.pipe.unload_lora_weights()
+        self.pipe.scheduler = LCMScheduler.from_config(self.pipe.scheduler.config)
+        self.pipe.set_progress_bar_config(disable=True)
+        self.pipe.to(self.geraet)
+        self._texte: dict[str, torch.Tensor] = {}
+
+    def _textvektor(self, werte: dict[str, float]) -> torch.Tensor:
+        liste = beschreibungen(werte)
+        fehlend = [p for p, _ in liste if p not in self._texte]
+        if fehlend:  # höchstens 16 auf einmal, insgesamt gibt es 210 verschiedene
+            self._texte.update(zip(fehlend, self.pipe.encode_prompt(fehlend, self.geraet, 1, False)[0].split(1)))
+        return sum(self._texte[p] * anteil for p, anteil in liste)
+
+    @torch.inference_mode()
+    def erzeuge(self, bild: Image.Image, tiefe: Image.Image, werte: dict[str, float], seed: int | None = None):
+        e = self.einstellungen
+        # Das Modell rechnet in Achtelbildern, mit Vielfachen von 64 bleibt es auf der sicheren Seite.
+        groesse = (BREITE, min(1024, max(256, 64 * round(BREITE * bild.height / bild.width / 64))))
+        return self.pipe(
+            prompt_embeds=self._textvektor(werte),
+            image=bild.convert("RGB").resize(groesse, Image.Resampling.LANCZOS),
+            control_image=tiefe.convert("RGB").resize(groesse, Image.Resampling.LANCZOS),
+            strength=e.staerke,
+            num_inference_steps=e.schritte,
+            guidance_scale=1.0,
+            controlnet_conditioning_scale=e.steuerung,
+            # Der Zufall kommt immer von der CPU, dann liefert jeder Rechner dasselbe Startrauschen.
+            generator=torch.Generator("cpu").manual_seed(e.seed if seed is None else seed),
+        ).images[0]

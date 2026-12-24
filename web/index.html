@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>FaceMakerAI</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Gesichter mit 37 Reglern gestalten, als 3D-Modell und als realistisches KI-Bild." />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/stil.css" />
+  </head>
+  <body>
+    <header id="leiste">
+      <h1>FaceMakerAI</h1>
+      <div class="werkzeuge" role="toolbar" id="werkzeuge">
+        <span class="paar">
+          <button id="zurueck" data-tipp="zurueck"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6v1" /></svg></button>
+          <button id="vor" data-tipp="vor"><svg viewBox="0 0 24 24"><path d="m15 7 5 5-5 5M20 12H10a6 6 0 0 0-6 6v1" /></svg></button>
+        </span>
+        <button id="zufall" data-text="zufall"></button>
+        <button id="neu" data-text="neu"></button>
+        <button id="sichern" data-text="sichern" popovertarget="sichern-menue"></button>
+        <button id="sprache" lang="en">English</button>
+      </div>
+      <div id="sichern-menue" popover>
+        <button id="als-bild" data-text="alsBild"></button>
+        <button id="als-ki-bild" data-text="alsKiBild"></button>
+        <button id="als-glb" data-text="alsGlb"></button>
+        <button id="als-werte" data-text="alsWerte"></button>
+        <button id="als-link" data-text="alsLink"></button>
+        <hr />
+        <button id="laden" data-text="laden"></button>
+        <input id="datei" type="file" accept="application/json,.json" hidden />
+      </div>
+    </header>
+
+    <aside id="bedienfeld">
+      <nav id="gruppen"></nav>
+      <div id="regler" tabindex="-1"></div>
+    </aside>
+
+    <main id="buehne">
+      <figure>
+        <div class="portraet">
+          <canvas id="gesicht" tabindex="0"></canvas>
+          <div id="ladebalken" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+            <p data-text="laedt"></p>
+            <div><i></i></div>
+          </div>
+        </div>
+        <figcaption>
+          <span data-text="modell"></span>
+          <span class="knoepfe">
+            <button id="licht" data-text="licht"></button>
+            <button id="frontal" data-text="frontal"></button>
+            <button id="kamera" data-text="kamera" aria-pressed="true"></button>
+          </span>
+        </figcaption>
+      </figure>
+      <figure>
+        <div class="portraet" id="portraet-ki">
+          <canvas id="ki-bild" role="img" hidden></canvas>
+          <p id="ki-hinweis" hidden></p>
+        </div>
+        <figcaption>
+          <span data-text="kiGesicht"></span>
+          <output id="ki-status" aria-live="polite"></output>
+          <span class="knoepfe"><button id="person" data-text="person" hidden></button></span>
+        </figcaption>
+      </figure>
+    </main>
+
+    <div id="meldung" role="status"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
