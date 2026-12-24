@@ -2,7 +2,8 @@
 // Aufruf: FACEMAKER=<altes Repo> node render_alle.js <Ausgabe> <gesichter.json> [Regler,Regler] [Gesicht,Gesicht]
 const http=require('http'),fs=require('fs'),path=require('path');const {chromium}=require('playwright');
 const [out,cfg,only,who]=process.argv.slice(2);
-const root=path.resolve(process.env.FACEMAKER||'facemaker','web');fs.mkdirSync(out,{recursive:true});
+const root=path.resolve(process.env.FACEMAKER||'facemaker','web');if(!fs.existsSync(root+'/faceMaker.html'))throw Error('FACEMAKER zeigt nicht auf das alte Repo: '+root);
+fs.mkdirSync(out,{recursive:true});
 const FORM=['faceGender','faceStyle','eyeDepth','eyeDistance','eyeHeight','eyeSize','eyeOpening','eyeShape','eyeRotation','noseShape','noseLength','noseWidth','noseBridge','noseCartilage','eyebrowsShape','foreheadHeight','earSize','throatSize','cheeksBone','jawShape','jawChin','jawLength','mouthVolume','lipRatio','mouthWidth','mouthHeight','mouthDepth','mouthOverlap'];
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.jpg':'image/jpeg','.xml':'text/xml'};
 const srv=http.createServer((q,s)=>{const u=decodeURIComponent(q.url.split('?')[0]);if(u.endsWith('.php'))return s.end('A');
@@ -10,9 +11,8 @@ const srv=http.createServer((q,s)=>{const u=decodeURIComponent(q.url.split('?')[
 (async()=>{await new Promise(r=>srv.listen(0,r));
 const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
 const p=await b.newPage({viewport:{width:768,height:768}});p.on('pageerror',e=>console.log('FEHLER',e.message));
-await p.route(u=>u.hostname!='localhost',r=>r.abort());// Der alte Lader bleibt manchmal hängen (Wettlauf zwischen parallelen Ladevorgängen), dann neu laden.
-for(let i=1;;i++){await p.goto(`http://localhost:${srv.address().port}/faceMaker.html`);
- try{await p.waitForFunction(()=>window.faceMorphingVerts&&['face','lashes','eyes','shirt'].every(k=>faceMorphingVerts[k].length==faceMorphingFiles[k].length),null,{timeout:15000,polling:300});break}catch(e){if(i==6)throw e}}
+await p.route(u=>u.hostname!='localhost',r=>r.abort());await p.goto(`http://localhost:${srv.address().port}/faceMaker.html`);
+await p.waitForFunction(()=>window.faceMorphingVerts&&['face','lashes','eyes','shirt'].every(k=>faceMorphingVerts[k].length==faceMorphingFiles[k].length),null,{timeout:60000,polling:300});
 await p.waitForTimeout(3000);
 const names=await p.evaluate(()=>{window.requestAnimationFrame=()=>0;
  document.querySelectorAll('body *').forEach(e=>{if(!e.closest('#container3D')&&!e.querySelector('#container3D'))e.style.display='none'});
