@@ -76,7 +76,7 @@ const HAARE = [
   t("brünett", "brunette"),
   t("blond", "blonde"),
   t("rot", "red"),
-  t("hellblond", "bright blonde"),
+  t("hellblond", "platinum"),
 ];
 const HAARVERLAUF = ["#000000", "#412921", "#6b4d33", "#864e36", "#934a36", "#d1b096"];
 
