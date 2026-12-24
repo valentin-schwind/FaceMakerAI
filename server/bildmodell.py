@@ -4,12 +4,13 @@ Kein eigenes Training: Das Rendering ist das Startbild, Tiefenkarte und Kanten s
 Bildmodell (Stable Diffusion 1.5 mit Realistic Vision 5.1, zwei ControlNets und LCM). Die Tiefe gibt die
 Kopfform vor, die Kanten geben Mund, Brauen und Lider vor, die in der Tiefe kaum zu sehen sind. Der Seed bleibt fest, damit
 sich beim Ziehen an einem Regler nur das ändert, was der Regler ändert. Make-up und Augenfarbe legt die
-Webseite danach selbst darüber (web/src/szene.ts), das Bildmodell übernimmt sie zu schwach.
+Webseite danach selbst darüber (web/src/szene.ts), das Bildmodell übernimmt sie zu schwach. Mund und Haare rückt angleichen.py zurecht.
 """
 
 from __future__ import annotations
 
 import itertools
+import logging
 import math
 from dataclasses import dataclass
 
@@ -19,6 +20,9 @@ import torch
 from diffusers import AutoencoderKL, ControlNetModel, LCMScheduler, StableDiffusionControlNetImg2ImgPipeline
 from PIL import Image
 
+import angleichen
+
+log = logging.getLogger("facemaker")
 BREITE = 512
 
 # Beschreibungen an den Stufen der Regler. Dazwischen werden die Textvektoren gemischt, nicht die Wörter
@@ -106,6 +110,11 @@ class Bildmodell:
         self.pipe.set_progress_bar_config(disable=True)
         self.pipe.to(self.geraet)
         self._texte: dict[str, torch.Tensor] = {}
+        try:
+            self._landmarken = angleichen.Landmarken()
+        except Exception:  # noqa: BLE001 - ohne Landmarken bleibt nur der Mund ungenauer
+            log.exception("Landmarken nicht verfügbar, der Mund wird nicht nachgeführt")
+            self._landmarken = lambda bild: None
 
     def _textvektor(self, werte: dict[str, float]) -> torch.Tensor:
         liste = beschreibungen(werte)
@@ -115,15 +124,22 @@ class Bildmodell:
         return sum(self._texte[p] * anteil for p, anteil in liste)
 
     @torch.inference_mode()
-    def erzeuge(self, bild: Image.Image, tiefe: Image.Image, werte: dict[str, float], seed: int | None = None):
+    def erzeuge(
+        self, bild: Image.Image, tiefe: Image.Image, werte: dict[str, float],
+        seed: int | None = None, haare: Image.Image | None = None,
+    ) -> Image.Image:
         e = self.einstellungen
         # Das Modell rechnet in Achtelbildern, mit Vielfachen von 64 bleibt es auf der sicheren Seite.
         groesse = (BREITE, min(1024, max(256, 64 * round(BREITE * bild.height / bild.width / 64))))
-        start = bild.convert("RGB").resize(groesse, Image.Resampling.LANCZOS)
-        return self.pipe(
+        rendering, tiefe = (b.convert("RGB").resize(groesse, Image.Resampling.LANCZOS) for b in (bild, tiefe))
+        punkte = self._landmarken(rendering)
+        start = rendering
+        if punkte is not None:
+            start, tiefe = angleichen.ueblicher_mund(rendering, tiefe, punkte)
+        ki = self.pipe(
             prompt_embeds=self._textvektor(werte),
             image=start,
-            control_image=[tiefe.convert("RGB").resize(groesse, Image.Resampling.LANCZOS), kantenbild(start)],
+            control_image=[tiefe, kantenbild(start)],
             strength=e.staerke,
             num_inference_steps=e.schritte,
             guidance_scale=1.0,
@@ -131,3 +147,9 @@ class Bildmodell:
             # Der Zufall kommt immer von der CPU, dann liefert jeder Rechner dasselbe Startrauschen.
             generator=torch.Generator("cpu").manual_seed(e.seed if seed is None else seed),
         ).images[0]
+        punkte_ki = self._landmarken(ki) if punkte is not None else None
+        if punkte_ki is not None:
+            ki = angleichen.mund(ki, punkte_ki, punkte)
+        if haare is not None:
+            ki = angleichen.haare(ki, rendering, haare.resize(groesse, Image.Resampling.LANCZOS))
+        return ki

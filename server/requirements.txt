@@ -7,4 +7,6 @@ fastapi
 uvicorn
 pillow
 numpy
-opencv-python-headless
+opencv-contrib-python
+mediapipe
+scipy

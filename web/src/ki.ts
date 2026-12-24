@@ -10,6 +10,8 @@ import type { Blick } from "./regler";
 export interface Vorlage {
   bild: string;
   tiefe: string;
+  /** Haarmaske, weiß auf schwarz. */
+  haare: string;
   werte: Record<string, number>;
   seed: number;
 }

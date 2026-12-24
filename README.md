@@ -27,6 +27,9 @@ sofort bedienbar.
 Unter Windows ist die Zeile mit `--index-url` wichtig, sonst installiert `pip` ein PyTorch ohne Unterstützung für die
 Grafikkarte. Karten der RTX-50-Reihe brauchen mindestens `cu128`.
 
+Unter Linux braucht MediaPipe zusätzlich `libegl1` und `libgles2`. Fehlt es, läuft der Server trotzdem, nur sehr schmale
+und breite Münder kommen dann schwächer an.
+
 Der Server ist nur auf dem eigenen Rechner erreichbar. Mit `--host 0.0.0.0` öffnet er sich für das ganze Netzwerk, eine
 Anmeldung gibt es nicht.
 
@@ -47,14 +50,18 @@ Anmeldung gibt es nicht.
 | `web/src/modelle.ts`, `shader.ts`, `szene.ts` | Verformung, Hautschattierung, Darstellung |
 | `web/src/ki.ts` | hält das KI-Gesicht auf dem Stand der Regler |
 | `server/bildmodell.py` | Rendering, Tiefenkarte und Kanten zu realistischem Bild |
+| `server/angleichen.py` | rückt den Mund auf seinen Platz und begrenzt die Helligkeit der Haare |
 | `tools/assets_konvertieren.py` | erzeugt `web/public/assets` aus dem alten Repo |
 
 ### Wie das KI-Gesicht entsteht
 
-Die Seite schickt das gerenderte Gesicht und seine Tiefenkarte an den Server. Stable Diffusion 1.5 (Realistic Vision 5.1)
-macht daraus ein realistisches Bild, die Tiefenkarte hält dabei die Kopfform fest, die Kanten des Renderings Mund, Brauen und Lider. Geschlecht, Haut-, Haar- und Augenfarbe
-stehen zusätzlich im Text, zwischen zwei Stufen werden die Textvektoren gemischt. Make-up und Augenfarbe schwächt das
-Modell stark ab, deshalb legt die Seite sie danach aus dem 3D-Modell darüber. Make-up wirkt so ohne neues Bild.
+Die Seite schickt das gerenderte Gesicht und seine Tiefenkarte an den Server. Stable Diffusion 1.5 (Realistic Vision
+5.1) macht daraus ein realistisches Bild, die Tiefenkarte hält dabei die Kopfform fest, die Kanten des Renderings
+Mund, Brauen und Lider. Geschlecht, Haut-, Haar- und Augenfarbe stehen zusätzlich im Text, zwischen zwei Stufen werden
+die Textvektoren gemischt. Make-up und Augenfarbe schwächt das Modell stark ab, deshalb legt die Seite sie danach aus
+dem 3D-Modell darüber. Make-up wirkt so ohne neues Bild. Sehr schmale und breite Münder zieht das Modell zur Mitte
+zurück. Der Server verschiebt die Lippen deshalb danach auf ihre Stelle im 3D-Modell. Haare neben dunkler Haut werden
+höchstens so hell wie im 3D-Modell.
 
 ### Unterschiede zum alten FaceMaker
 

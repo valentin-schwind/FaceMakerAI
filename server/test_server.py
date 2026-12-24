@@ -2,10 +2,12 @@ import base64
 import io
 import time
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+import angleichen
 from app import baue_app
 from bildmodell import AUGEN, GESCHLECHT, HAARE, HAUT, beschreibungen, zwischen
 
@@ -13,7 +15,7 @@ from bildmodell import AUGEN, GESCHLECHT, HAARE, HAUT, beschreibungen, zwischen
 class Attrappe:
     name = "Attrappe"
 
-    def erzeuge(self, bild, tiefe, werte, seed):
+    def erzeuge(self, bild, tiefe, werte, seed, haare):
         self.letzte = (bild.size, tiefe.size, werte, seed)
         return bild
 
@@ -51,7 +53,7 @@ def test_erzeugt_ein_bild_und_liefert_die_seite(aufbau):
 
 
 @pytest.mark.parametrize("aenderung", [
-    {"bild": "kein Bild"}, {"tiefe": als_text(1025)}, {"werte": {"noseWidth": 2}}, {"seed": -1},
+    {"bild": "kein Bild"}, {"tiefe": als_text(1025)}, {"haare": "kein Bild"}, {"werte": {"noseWidth": 2}}, {"seed": -1},
 ])
 def test_weist_unbrauchbares_ab(aufbau, aenderung):
     auftrag = {"bild": als_text(), "tiefe": als_text(), "werte": {}, "seed": 1} | aenderung
@@ -76,3 +78,34 @@ def test_beschreibungen_sind_stetig():
         assert sum(g for _, g in liste) == pytest.approx(1)
         assert all("adult" in p and "30 years old" in p for p, _ in liste)
     assert len(GESCHLECHT) == 2 and len(AUGEN) == 7
+
+
+def test_haare_werden_nur_abgedunkelt():
+    maske = Image.new("L", (64, 64), 0)
+    maske.paste(255, (0, 0, 64, 32))
+    hell, dunkel = Image.new("RGB", (64, 64), (200, 180, 120)), Image.new("RGB", (64, 64), (60, 40, 30))
+    ergebnis = np.array(angleichen.haare(hell, dunkel, maske)).astype(int)
+    assert np.abs(ergebnis[10, 32] - (60, 40, 30)).max() <= 2
+    assert np.abs(ergebnis[55, 32] - (200, 180, 120)).max() <= 2
+    assert angleichen.haare(dunkel, hell, maske) is dunkel
+
+
+def test_verzerren_bewegt_nur_die_gewuenschten_punkte():
+    bild = Image.new("RGB", (128, 128), "black")
+    bild.paste("white", (60, 60, 69, 69))
+    fest = np.array([[20.0, 20], [108, 20], [20, 108], [108, 108]])
+    neu, = angleichen.verzerre([bild], np.array([[64.0, 64]]), np.array([[74.0, 64]]), fest)
+    ys, xs = np.nonzero(np.array(neu.convert("L")) > 128)
+    assert xs.mean() == pytest.approx(74, abs=1.5) and ys.mean() == pytest.approx(64, abs=1.5)
+
+
+def test_im_profil_bleibt_der_mund_wie_er_ist():
+    punkte = np.zeros((478, 2))
+    punkte[angleichen.SCHLAEFEN, 0] = 100, 300
+    for nase, wert in ((200, 1), (150, 1 / 3), (100, 0), (80, -20 / 220)):
+        punkte[angleichen.NASE, 0] = nase
+        assert angleichen.frontal(punkte) == pytest.approx(wert)
+    punkte[angleichen.NASE, 0] = 60
+    bild = Image.new("RGB", (400, 500))
+    assert angleichen.ueblicher_mund(bild, bild, punkte) == (bild, bild)
+    assert angleichen.mund(bild, punkte, punkte) is bild

@@ -60,6 +60,9 @@ export function makeup(w: Werte): Ebene[] {
 
 export const ohneMakeup = (w: Werte): Werte => ({ ...w, eyeShadow: 0, lipStick: 0, rouge: 0 });
 
+/** Die Haare decken in jeder Farbe dieselbe Fläche. */
+export const HAARFORM: Ebene[] = [{ bild: "hair_black", deckkraft: 1, mischung: "source-over" }];
+
 /** Nur die Iris, ohne Augapfel. */
 export const iris = (w: Werte): Ebene[] => ueberblendung("eye_", IRIS, w.eyeColor);
 

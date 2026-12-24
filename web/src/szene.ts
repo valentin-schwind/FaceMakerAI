@@ -5,7 +5,7 @@ import {
   Raycaster, Scene, ShaderMaterial, UniformsLib, UniformsUtils, Vector2, Vector3, WebGLRenderer, PCFShadowMap,
   SRGBColorSpace, Group, MeshStandardMaterial,
 } from "three";
-import { TEILE, TEXTUREN, ebenen, gewichte, iris, makeup, ohneMakeup, type Ebene, type Teil } from "./gesicht";
+import { HAARFORM, TEILE, TEXTUREN, ebenen, gewichte, iris, makeup, ohneMakeup, type Ebene, type Teil } from "./gesicht";
 import { baueNetze, type Netz } from "./modelle";
 import { REGLER, type Blick, type Gruppe, type Werte } from "./regler";
 import { FRAGMENT, TIEFE_FRAGMENT, TIEFE_VERTEX, VERTEX } from "./shader";
@@ -175,7 +175,46 @@ export class Gesichtsszene {
 
   /** Vorlage für das Bildmodell: ungeschminkt, denn das Make-up kommt erst danach darüber. */
   vorlage(breite: number, werte: Werte, blick: Blick, hintergrund: number) {
-    return this.mitWerten(ohneMakeup(werte), () => this.aufnahme(breite, blick, hintergrund, true));
+    return this.mitWerten(ohneMakeup(werte), () => ({
+      haare: this.haarmaske(breite, blick),
+      ...this.aufnahme(breite, blick, hintergrund, true),
+    }));
+  }
+
+  /** Wo Haare sind, weiß auf schwarz. Weiche Ränder bleiben weich. */
+  private haarmaske(breite: number, blick: Blick): string {
+    let maske = "";
+    this.renderer.setClearColor(0, 1);
+    this.nurTeil("face", (f, kante) => {
+      this.male(f, HAARFORM, kante);
+      f.globalAlpha = 1;
+      f.globalCompositeOperation = "source-in";
+      f.fillStyle = "#fff";
+      f.fillRect(0, 0, kante, kante);
+      f.globalCompositeOperation = "destination-over";
+      f.fillStyle = "#000";
+      f.fillRect(0, 0, kante, kante);
+    }, breite, breite / FORMAT, blick, () => { maske = this.renderer.domElement.toDataURL("image/png"); });
+    return maske;
+  }
+
+  /** Rendert einen Teil flach in selbst gemalten Farben. Die übrigen sind unsichtbar, verdecken aber, was hinter ihnen liegt. */
+  private nurTeil(
+    teil: Teil, bemale: (f: CanvasRenderingContext2D, kante: number) => void,
+    breite: number, hoehe: number, blick: Blick, danach: () => void,
+  ): void {
+    const f = this.farbflaeche;
+    f.globalAlpha = 1;
+    f.globalCompositeOperation = "source-over";
+    f.clearRect(0, 0, f.canvas.width, f.canvas.height);
+    bemale(f, f.canvas.width);
+    this.farbtextur.needsUpdate = true;
+    const alte = TEILE.map((t) => this.meshes[t].material);
+    for (const t of TEILE) this.meshes[t].material = t === teil ? this.nurFarbe : this.nurVerdecken;
+    this.meshes.lashes.visible = false;
+    this.rendere(breite, hoehe, blick, danach);
+    this.meshes.lashes.visible = true;
+    TEILE.forEach((t, i) => { this.meshes[t].material = alte[i]; });
   }
 
   /**
@@ -187,18 +226,13 @@ export class Gesichtsszene {
     const { width, height } = ziel.canvas;
     this.mitWerten({ ...form, eyeColor: farben.eyeColor }, () => {
       const auflegen = (teil: Teil, ebenen: Ebene[], grund: string | null, mischung: GlobalCompositeOperation, a: number) => {
-        const f = this.farbflaeche;
-        f.globalAlpha = 1;
-        f.globalCompositeOperation = "copy";
-        f.fillStyle = grund ?? "transparent";
-        f.fillRect(0, 0, f.canvas.width, f.canvas.height);
-        this.male(f, ebenen, f.canvas.width);
-        this.farbtextur.needsUpdate = true;
-        // Alle übrigen Teile bleiben unsichtbar, verdecken aber, was hinter ihnen liegt.
-        const alte = TEILE.map((t) => this.meshes[t].material);
-        for (const t of TEILE) this.meshes[t].material = t === teil ? this.nurFarbe : this.nurVerdecken;
-        this.meshes.lashes.visible = false;
-        this.rendere(width, height, blick, () => {
+        this.nurTeil(teil, (f, kante) => {
+          if (grund) {
+            f.fillStyle = grund;
+            f.fillRect(0, 0, kante, kante);
+          }
+          this.male(f, ebenen, kante);
+        }, width, height, blick, () => {
           ziel.save();
           ziel.globalCompositeOperation = mischung;
           ziel.globalAlpha = a;
@@ -206,8 +240,6 @@ export class Gesichtsszene {
           ziel.drawImage(this.renderer.domElement, 0, 0);
           ziel.restore();
         });
-        this.meshes.lashes.visible = true;
-        TEILE.forEach((t, i) => { this.meshes[t].material = alte[i]; });
       };
       auflegen("eyes", iris(farben), null, "color", 0.75);
       const schminke = makeup(farben).filter((e) => e.deckkraft > 0.001);
