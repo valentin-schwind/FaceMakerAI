@@ -29,6 +29,12 @@ interface Morph {
   skala: number;
 }
 
+/** Weicher Übergang von 0 bei `von` auf 1 bei `bis`. */
+function weich(von: number, bis: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - von) / (bis - von)));
+  return t * t * (3 - 2 * t);
+}
+
 /**
  * Ein Teil des Kopfes. Verformt werden die ursprünglichen Punkte. An Texturnähten teilen sich mehrere
  * WebGL-Ecken einen Punkt, `eckpunkt` ordnet sie zu, damit dort keine Kante in der Schattierung entsteht.
@@ -71,19 +77,23 @@ export class Netz {
     for (const n of ["kiPunkt0", "kiPunkt1", "kiNormale0", "kiNormale1"]) {
       g.setAttribute(n, new BufferAttribute(new Float32Array(a.ecken * 3), 3));
     }
-    g.setAttribute("hals", new BufferAttribute(Float32Array.from(this.eckpunkt, (e) => this.halsanteil(e)), 1));
+    g.setAttribute("hals", new BufferAttribute(Float32Array.from([...this.eckpunkt].flatMap((e) => this.hals(e))), 2));
     // Feste Hülle: Die Verformungen bleiben klein, neu berechnen lohnt sich nicht.
     g.boundingSphere = new Sphere(new Vector3(0, -0.4, 0), 4);
     this.verforme(new Map());
   }
 
-  /** 0 im Gesicht, 1 am Hals, dazwischen weich. Die Grenze läuft unter dem Kiefer vom Kinn zum Ohr. */
-  private halsanteil(punkt: number): number {
-    if (this.teil !== "face") return 0;
+  /**
+   * Zwei Werte je Punkt. Der erste ist 0 im Gesicht und 1 am Hals, die Grenze läuft unter dem Kiefer vom Kinn zum Ohr.
+   * Der zweite ist 1 auf allem unter dem Kiefer, auch auf der Unterseite des Kinns. Dort liegt der Schatten des Halses.
+   */
+  private hals(punkt: number): [number, number] {
+    if (this.teil !== "face") return [0, 0];
     const [, y, z] = this.basis.subarray(punkt * 3, punkt * 3 + 3);
     const dahinter = (-33 * (z + 0.2) - 25 * (y + 0.55)) / 41.4;
-    const t = Math.max(0, Math.min(1, (dahinter + 0.02) / 0.08));
-    return t * t * (3 - 2 * t);
+    const kiefer = -0.56 + Math.max(0, Math.min(0.25, -0.2 - z)) * 1.36;
+    const amHals = weich(-0.02, 0.06, dahinter);
+    return [amHals, Math.max(amHals, weich(0, 0.05, kiefer - y))];
   }
 
   /** Merkt sich die jetzige Form als die des neuen KI-Bildes. Die letzte wird zur vorigen. */

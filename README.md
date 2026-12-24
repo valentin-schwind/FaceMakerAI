@@ -67,7 +67,7 @@ In der Mitte liegt das KI-Bild wie eine Haut auf dem 3D-Modell (`projiziere` in 
 immer von vorn, die Seite wirft es aus dieser Kamera auf das Modell. Dort haftet es: Beim Drehen und Verformen geht es
 mit, neue Farben werden darauf übertragen, und das nächste KI-Bild blendet weich darüber. Hals und Stellen, die von vorn
 nur schräg oder gar nicht zu sehen sind, behalten beim Drehen die Farben des 3D-Modells, an den Ton des KI-Bildes
-angeglichen. Die Kamera dreht sich höchstens 45 Grad zur Seite und 30 Grad nach oben und unten, dahinter wirken die
+angeglichen und mit dessen Schatten. Die Kamera dreht sich höchstens 45 Grad zur Seite und 30 Grad nach oben und unten, dahinter wirken die
 Augen verzerrt.
 
 ### Unterschiede zum alten FaceMaker

@@ -2,7 +2,7 @@
 
 import {
   CanvasTexture, Color, MeshBasicMaterial, DirectionalLight, DoubleSide, FrontSide, LinearSRGBColorSpace, Mesh, NoColorSpace, PerspectiveCamera,
-  DepthTexture, Matrix4, Texture, NearestFilter, Raycaster, Scene, WebGLRenderTarget, ShaderMaterial, UniformsLib, UniformsUtils, Vector2, Vector3, WebGLRenderer, PCFShadowMap,
+  DataTexture, DataUtils, DepthTexture, HalfFloatType, LinearFilter, Matrix4, RGBAFormat, Texture, NearestFilter, Raycaster, Scene, WebGLRenderTarget, ShaderMaterial, UniformsLib, UniformsUtils, Vector2, Vector3, WebGLRenderer, PCFShadowMap,
   SRGBColorSpace, Group, MeshStandardMaterial,
 } from "three";
 import { HAARFORM, TEILE, TEXTUREN, ebenen, gewichte, iris, makeup, ohneMakeup, type Ebene, type Teil } from "./gesicht";
@@ -27,10 +27,8 @@ const GROESSE = 100;
 const RAD = Math.PI / 180;
 const NAH = 10;
 const FERN = 3000;
-/** Um wie viel das KI-Porträt höchstens heller sein darf als das 3D-Modell, wenn dessen Farbton angeglichen wird. */
-const TON_MAX = 2.5;
-/** Größe der Karte dafür. */
-const TON = { b: 32, h: 40 };
+/** Größe der Karte, die das 3D-Modell in Farbton und Schatten an das KI-Porträt angleicht. */
+const TON = { b: 64, h: 80 };
 const FLAECHE: Record<Teil, number> = { face: 1000, lashes: 1000, eyes: 512, shirt: 1000 };
 
 /** Materialwerte des alten FaceMaker, siehe shader.ts. */
@@ -71,14 +69,15 @@ function verwische(bild: Uint8ClampedArray, gewicht: (punkt: number) => number, 
     quelle[4 * i + 3] = g;
   }
   const summe = new Float32Array(quelle.length).fill(1e-6);
-  for (const [radius, anteil] of [[2.5, 1], [6, 0.05], [18, 0.002]]) {
-    const kern = Float32Array.from({ length: Math.max(b, h) }, (_, d) => Math.exp((-d * d) / (2 * radius * radius)));
+  for (const [radius, anteil] of [[1.5, 1], [4, 0.03], [10, 0.001]]) {
+    const reicht = Math.ceil(3 * radius);
+    const kern = Float32Array.from({ length: reicht + 1 }, (_, d) => Math.exp((-d * d) / (2 * radius * radius)));
     const norm = 2 * Math.PI * radius * radius;
     const zeilen = new Float32Array(quelle.length);
-    for (let y = 0; y < h; y++) for (let x = 0; x < b; x++) for (let q = 0; q < b; q++) for (let k = 0; k < 4; k++) {
+    for (let y = 0; y < h; y++) for (let x = 0; x < b; x++) for (let q = Math.max(0, x - reicht); q <= Math.min(b - 1, x + reicht); q++) for (let k = 0; k < 4; k++) {
       zeilen[4 * (y * b + x) + k] += quelle[4 * (y * b + q) + k] * kern[Math.abs(x - q)];
     }
-    for (let y = 0; y < h; y++) for (let q = 0; q < h; q++) for (let i = 0; i < 4 * b; i++) {
+    for (let y = 0; y < h; y++) for (let q = Math.max(0, y - reicht); q <= Math.min(h - 1, y + reicht); q++) for (let i = 0; i < 4 * b; i++) {
       summe[4 * b * y + i] += (zeilen[4 * b * q + i] * kern[Math.abs(y - q)] * anteil) / norm;
     }
   }
@@ -125,6 +124,7 @@ export class Gesichtsszene {
   private readonly kiFarben = Object.fromEntries(TEILE.map((t) => [t, { value: [null, null] }])) as
     Record<Teil, { value: (Texture | null)[] }>;
   private readonly kiEbenen: Partial<Record<Teil, string>> = {};
+  private readonly nurHals = { value: false };
   private readonly masken = {} as Record<Teil, ShaderMaterial>;
   private kiZiel = 0;
   private readonly kiTiefen: WebGLRenderTarget[] = [];
@@ -263,7 +263,7 @@ export class Gesichtsszene {
       this.rendere(b, h, FRONTAL, (kamera) => {
         const modell = neueFlaeche(TON.b, TON.h);
         modell.drawImage(this.renderer.domElement, 0, 0, TON.b, TON.h);
-        neu(ki.tKiTon.value, this.alsTextur(this.tonabstand(portraet, modell.canvas, this.maske(kamera))));
+        neu(ki.tKiTon.value, this.tonabstand(portraet, modell.canvas, kamera));
         ki.kiMatrix.value.multiplyMatrices(kamera.projectionMatrix, kamera.matrixWorldInverse);
         ki.kiOrt.value.copy(kamera.position);
         this.merkeTiefe(kamera, b, h);
@@ -311,7 +311,8 @@ export class Gesichtsszene {
   }
 
   /** Wo im Porträt Haare, Haut und Stoff sind, klein und in den Farben Rot, Grün und Blau. */
-  private maske(kamera: PerspectiveCamera): ImageData {
+  private maske(kamera: PerspectiveCamera, nurHals: boolean): Uint8ClampedArray {
+    this.nurHals.value = nurHals;
     const alte = TEILE.map((t) => this.meshes[t].material);
     for (const t of TEILE) this.meshes[t].material = this.masken[t];
     this.meshes.lashes.visible = false;
@@ -320,11 +321,11 @@ export class Gesichtsszene {
     TEILE.forEach((t, i) => { this.meshes[t].material = alte[i]; });
     const f = neueFlaeche(TON.b, TON.h);
     f.drawImage(this.renderer.domElement, 0, 0, TON.b, TON.h);
-    return f.getImageData(0, 0, TON.b, TON.h);
+    return f.getImageData(0, 0, TON.b, TON.h).data;
   }
 
-  /** Stark verwischtes Verhältnis der Farben von KI-Porträt und 3D-Modell, getrennt nach Haut, Haaren und Stoff. */
-  private tonabstand(portraet: HTMLCanvasElement, modell: HTMLCanvasElement, maske: ImageData): HTMLCanvasElement {
+  /** Leicht verwischtes Verhältnis der Farben von KI-Porträt und 3D-Modell, je Feld übereinander. Siehe kiTon im Shader. */
+  private tonabstand(portraet: HTMLCanvasElement, modell: HTMLCanvasElement, kamera: PerspectiveCamera): DataTexture {
     const { b, h } = TON;
     const punkte = (bild: HTMLCanvasElement) => {
       const f = neueFlaeche(b, h);
@@ -334,20 +335,22 @@ export class Gesichtsszene {
       f.drawImage(bild, 0, 0, b, h);
       return f.getImageData(0, 0, b, h).data;
     };
-    const [kiPunkte, eigenePunkte] = [punkte(portraet), punkte(modell)];
-    const verwischt = (bild: Uint8ClampedArray, kanal: number) =>
-      verwische(bild, (i) => (bild[4 * i + 3] * maske.data[4 * i + kanal]) / 255 ** 2, b, h);
-    const ziel = neueFlaeche(b, 3 * h);
-    const felder = [2, 0, 1]; // von oben: Stoff, Haare, Haut. Die Textur zählt von unten.
-    felder.forEach((kanal, feld) => {
-      const [ki, eigen] = [verwischt(kiPunkte, kanal), verwischt(eigenePunkte, kanal)];
-      const ton = ziel.createImageData(b, h);
-      for (let i = 0; i < eigen.length; i++) {
-        ton.data[i] = i % 4 === 3 ? 255 : (255 / TON_MAX) * ((ki[i] + 8) / (eigen[i] + 8));
+    const [ki, eigen] = [punkte(portraet), punkte(modell)];
+    const [teile, hals] = [this.maske(kamera, false), this.maske(kamera, true)];
+    const ziel = new Uint16Array(4 * b * h * 4);
+    const felder: [Uint8ClampedArray, number][] = [[teile, 1], [teile, 0], [teile, 2], [hals, 1]];
+    felder.forEach(([maske, kanal], feld) => {
+      const gewicht = (i: number) => (ki[4 * i + 3] * maske[4 * i + kanal]) / 255 ** 2;
+      const [a, c] = [verwische(ki, gewicht, b, h), verwische(eigen, gewicht, b, h)];
+      for (let y = 0; y < h; y++) for (let i = 0; i < 4 * b; i++) {
+        const von = 4 * b * y + i;
+        ziel[4 * b * (feld * h + h - 1 - y) + i] = DataUtils.toHalfFloat((a[von] + 6) / (c[von] + 6)); // Texturen zählen von unten
       }
-      ziel.putImageData(ton, 0, feld * h);
     });
-    return ziel.canvas;
+    const textur = new DataTexture(ziel, b, 4 * h, RGBAFormat, HalfFloatType);
+    textur.minFilter = textur.magFilter = LinearFilter;
+    textur.needsUpdate = true;
+    return textur;
   }
 
   /** Porträt und Tiefenkarte in fester Breite, als Vorlage für das Bildmodell oder zum Speichern. */
@@ -568,7 +571,7 @@ export class Gesichtsszene {
     const material = new ShaderMaterial({
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
-      defines: { ...m.defines, KI_NAH: NAH.toFixed(1), KI_FERN: FERN.toFixed(1), KI_TON_MAX: TON_MAX.toFixed(1) },
+      defines: { ...m.defines, KI_NAH: NAH.toFixed(1), KI_FERN: FERN.toFixed(1) },
       lights: true,
       transparent: durchsichtig,
       side: durchsichtig ? DoubleSide : FrontSide,
@@ -578,7 +581,7 @@ export class Gesichtsszene {
     material.uniforms.tRelief = { value: relief };
     Object.assign(material.uniforms, this.ki, { tKiFarbe: this.kiFarben[teil] });
     this.masken[teil] = new ShaderMaterial({
-      vertexShader: MASKE_VERTEX, fragmentShader: MASKE_FRAGMENT, defines: m.defines, uniforms: { tHaarform: this.ki.tHaarform },
+      vertexShader: MASKE_VERTEX, fragmentShader: MASKE_FRAGMENT, defines: m.defines, uniforms: { tHaarform: this.ki.tHaarform, nurHals: this.nurHals },
     });
     material.uniforms.hauptlicht = this.hauptlicht;
     material.uniforms.punktlicht = this.punktlicht;
