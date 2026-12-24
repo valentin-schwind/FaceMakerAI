@@ -17,7 +17,7 @@ def meas(L,im):
 if __name__=='__main__':
     R={}
     for p in sorted(glob.glob(sys.argv[1]+'/*.png')):
-        if p.endswith('_d.png'):continue
+        if p.endswith(('_d.png','_h.png')):continue
         L,im=lms(p);n=os.path.basename(p)[:-4]
         if L is None:print('KEIN GESICHT',n);continue
         R[n]=dict(meas(L,im),L=L.tolist())

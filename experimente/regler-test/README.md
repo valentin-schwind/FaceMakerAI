@@ -76,3 +76,25 @@ lässt Falten und graue Haare aus dem Prompt schwächer werden (Gesicht P2).
     python gen_alle.py gesichter.json renderings ki      # CPU mit bfloat16 (AMX) etwa 6 bis 9 s pro Bild, CUDA ungetestet
     python messen_alle.py renderings ki messwerte.json
     python uebersicht.py
+
+## Mund und Haare (`angleichen.py`)
+
+Das Bildmodell zieht extreme Münder zum üblichen Mund zurück. Deshalb bekommt es sehr schmale Münder vorher auf übliche
+Breite gebracht (sonst öffnet es sie), und danach wird der Mund weich auf die Landmarken des Renderings verzerrt. Kostet
+zwei Landmarken-Erkennungen und eine Verzerrung, zusammen deutlich unter einer Sekunde. Mittel über vier Gesichter:
+
+| Regler | vorher | nachher |
+|---|---|---|
+| mouthWidth | 40 % | 84 % |
+| mouthVolume | 63 % | 94 % |
+| lipRatio | 65 % | 104 % |
+| mouthHeight | 92 % | 98 % |
+| mouthOverlap | 96 % | 92 % |
+| mouthDepth | 90 % | 86 % |
+
+Haare: Neben sehr dunkler Haut (skinColor 0, hairColor 0.5) wurden sie im KI-Bild fast weißblond (Helligkeit 51 statt 22
+bei mittlerer Haut). Andere Prompts ändern daran nichts. `haare()` begrenzt sie mit der Haarmaske (`_h.png`) auf die
+Helligkeit und den Farbton des Renderings (34). Gemessen auf 8-Bit-Lab, ein Streifen links oben. Geprüft mit zwei
+Haarfarben (schwarz, mittelblond) und drei Hautstufen.
+
+Braucht zusätzlich `scipy` und `fl.task` im Arbeitsordner.

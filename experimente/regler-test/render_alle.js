@@ -1,4 +1,4 @@
-// Rendert FaceMaker mit seinen eigenen Regler-Funktionen (alle 37 Regler, Werte 0..1) plus Tiefenkarte.
+// Rendert FaceMaker mit seinen eigenen Regler-Funktionen (alle 37 Regler, Werte 0..1) plus Tiefenkarte (_d) und Haarmaske (_h).
 // Aufruf: FACEMAKER=<altes Repo> node render_alle.js <Ausgabe> <gesichter.json> [Regler,Regler] [Gesicht,Gesicht]
 const http=require('http'),fs=require('fs'),path=require('path');const {chromium}=require('playwright');
 const [out,cfg,only,who]=process.argv.slice(2);
@@ -27,13 +27,18 @@ const names=await p.evaluate(()=>{window.requestAnimationFrame=()=>0;
   camera.aspect=1;camera.position.set(0,0,1000);camera.fov=6;camera.updateProjectionMatrix();camera.lookAt(new THREE.Vector3(0,-12,0));camera.updateMatrixWorld();
   renderer.setClearColor(0x9a9a9a,1);renderer.clear();composerBeckmann.render();renderer.clear();renderer.render(scene,camera);const img=renderer.domElement.toDataURL('image/png');
   scene.overrideMaterial=new THREE.ShaderMaterial({vertexShader:'varying float z;void main(){vec4 p=modelViewMatrix*vec4(position,1.);z=-p.z;gl_Position=projectionMatrix*p;}',fragmentShader:'varying float z;void main(){gl_FragColor=vec4(vec3(clamp((1100.-z)/135.,0.,1.)),1.);}'});
-  renderer.setClearColor(0,1);renderer.clear();renderer.render(scene,camera);const d=renderer.domElement.toDataURL('image/png');scene.overrideMaterial=null;return [img,d]};
+  renderer.setClearColor(0,1);renderer.clear();renderer.render(scene,camera);const d=renderer.domElement.toDataURL('image/png');scene.overrideMaterial=null;
+  // Haarmaske: Deckkraft der Haartextur, weiß auf schwarz; alles andere verdeckt schwarz
+  const c=document.createElement('canvas');c.width=c.height=faceMaps.face.width;const x=c.getContext('2d');x.drawImage(faceMaps.face[5].img,0,0);x.globalCompositeOperation='source-in';x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.globalCompositeOperation='destination-over';x.fillStyle='#000';x.fillRect(0,0,c.width,c.height);
+  const t=new THREE.Texture(c);t.needsUpdate=true;const alt=scene.children.filter(o=>o.material).map(o=>[o,o.material]);
+  for(const [o,m] of alt)o.material=m===materials.face?new THREE.MeshBasicMaterial({map:t}):m===materials.lashes?new THREE.MeshBasicMaterial({transparent:true,opacity:0}):new THREE.MeshBasicMaterial({color:0});
+  renderer.clear();renderer.render(scene,camera);const h=renderer.domElement.toDataURL('image/png');for(const [o,m] of alt)o.material=m;return [img,d,h]};
  return [Object.keys(DEF).filter(k=>!H[k]),Object.keys(H).length]});
 console.log('Regler ohne Funktion:',names[0],'gefunden:',names[1]);
 const G=JSON.parse(fs.readFileSync(cfg));
 for(const g of who?who.split(','):Object.keys(G)){
  const jobs=[['base',null]];for(const s of only?only.split(','):FORM)for(const v of s=='faceStyle'?[1]:[0,1])jobs.push([s,v]);
  for(const [s,v] of jobs){const r=Object.assign({},G[g].regler);if(v!==null)r[s]=v;
-  const [i,d]=await p.evaluate(r=>shot(r),r),n=`${out}/${g}_${s}${v===null?'':'_'+v}`;
-  fs.writeFileSync(n+'.png',Buffer.from(i.split(',')[1],'base64'));fs.writeFileSync(n+'_d.png',Buffer.from(d.split(',')[1],'base64'))}}
+  const [i,d,h]=await p.evaluate(r=>shot(r),r),n=`${out}/${g}_${s}${v===null?'':'_'+v}`;
+  fs.writeFileSync(n+'.png',Buffer.from(i.split(',')[1],'base64'));fs.writeFileSync(n+'_d.png',Buffer.from(d.split(',')[1],'base64'));fs.writeFileSync(n+'_h.png',Buffer.from(h.split(',')[1],'base64'))}}
 await b.close();srv.close()})();
