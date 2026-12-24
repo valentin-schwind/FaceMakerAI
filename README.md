@@ -21,7 +21,7 @@ Voraussetzungen: [Node.js](https://nodejs.org) ab Version 22 und Python 3.11 bis
     pip install -r server/requirements.txt
     python server/app.py
 
-Danach http://127.0.0.1:8000 öffnen. Beim ersten Start lädt der Server etwa 5 GB Modelle herunter, das 3D-Modell ist
+Danach http://127.0.0.1:8000 öffnen. Beim ersten Start lädt der Server etwa 6 GB Modelle herunter, das 3D-Modell ist
 sofort bedienbar.
 
 Unter Windows ist die Zeile mit `--index-url` wichtig, sonst installiert `pip` ein PyTorch ohne Unterstützung für die
@@ -46,13 +46,13 @@ Anmeldung gibt es nicht.
 | `web/src/gesicht.ts` | Reglerwerte zu Morphgewichten und Texturebenen |
 | `web/src/modelle.ts`, `shader.ts`, `szene.ts` | Verformung, Hautschattierung, Darstellung |
 | `web/src/ki.ts` | hält das KI-Gesicht auf dem Stand der Regler |
-| `server/bildmodell.py` | Rendering und Tiefenkarte zu realistischem Bild |
+| `server/bildmodell.py` | Rendering, Tiefenkarte und Kanten zu realistischem Bild |
 | `tools/assets_konvertieren.py` | erzeugt `web/public/assets` aus dem alten Repo |
 
 ### Wie das KI-Gesicht entsteht
 
 Die Seite schickt das gerenderte Gesicht und seine Tiefenkarte an den Server. Stable Diffusion 1.5 (Realistic Vision 5.1)
-macht daraus ein realistisches Bild, die Tiefenkarte hält dabei die Form fest. Geschlecht, Haut-, Haar- und Augenfarbe
+macht daraus ein realistisches Bild, die Tiefenkarte hält dabei die Kopfform fest, die Kanten des Renderings Mund, Brauen und Lider. Geschlecht, Haut-, Haar- und Augenfarbe
 stehen zusätzlich im Text, zwischen zwei Stufen werden die Textvektoren gemischt. Make-up und Augenfarbe schwächt das
 Modell stark ab, deshalb legt die Seite sie danach aus dem 3D-Modell darüber. Make-up wirkt so ohne neues Bild.
 

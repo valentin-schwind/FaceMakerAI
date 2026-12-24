@@ -21,7 +21,10 @@ function aufbau(dauer = 0.3) {
         : new Promise<Response>((r) => offen.push(r))) as unknown as typeof fetch,
   });
   const antworte = async (name: string) => {
-    offen.shift()!(new Response(new Blob([name], { type: `bild/${name}` }), { headers: { "X-Dauer": String(dauer) } }));
+    // Keine echte Response: Deren blob() braucht je nach Rechner echte Zeit, die angehaltene Uhr wartet darauf nicht.
+    const blob = new Blob([name], { type: `bild/${name}` });
+    const antwort = { ok: true, status: 200, headers: new Headers({ "X-Dauer": String(dauer) }), blob: async () => blob };
+    offen.shift()!(antwort as unknown as Response);
     await vi.advanceTimersByTimeAsync(0);
   };
   return { ki, u, offen, zustaende, gezeigt, antworte };

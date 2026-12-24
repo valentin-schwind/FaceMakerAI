@@ -1,7 +1,8 @@
 """Macht aus dem gerenderten FaceMaker-Gesicht ein realistisches Bild.
 
-Kein eigenes Training: Das Rendering ist das Startbild, die Tiefenkarte steuert ein fertiges Bildmodell
-(Stable Diffusion 1.5 mit Realistic Vision 5.1, Depth-ControlNet und LCM). Der Seed bleibt fest, damit
+Kein eigenes Training: Das Rendering ist das Startbild, Tiefenkarte und Kanten steuern ein fertiges
+Bildmodell (Stable Diffusion 1.5 mit Realistic Vision 5.1, zwei ControlNets und LCM). Die Tiefe gibt die
+Kopfform vor, die Kanten geben Mund, Brauen und Lider vor, die in der Tiefe kaum zu sehen sind. Der Seed bleibt fest, damit
 sich beim Ziehen an einem Regler nur das ändert, was der Regler ändert. Make-up und Augenfarbe legt die
 Webseite danach selbst darüber (web/src/szene.ts), das Bildmodell übernimmt sie zu schwach.
 """
@@ -12,6 +13,8 @@ import itertools
 import math
 from dataclasses import dataclass
 
+import cv2
+import numpy as np
 import torch
 from diffusers import AutoencoderKL, ControlNetModel, LCMScheduler, StableDiffusionControlNetImg2ImgPipeline
 from PIL import Image
@@ -35,7 +38,8 @@ PROMPT = (
 @dataclass(frozen=True)
 class Einstellungen:
     staerke: float = 0.4  # wie weit sich das Bild vom Rendering lösen darf
-    steuerung: float = 1.3  # wie streng die Tiefenkarte gilt
+    tiefe: float = 1.3  # wie streng die Tiefenkarte gilt
+    kanten: float = 1.0  # wie streng die Kanten gelten
     schritte: int = 15  # davon wird der Anteil `staerke` gerechnet
     seed: int = 7
 
@@ -64,19 +68,35 @@ def beschreibungen(werte: dict[str, float]) -> list[tuple[str, float]]:
     return ergebnis
 
 
+def kantenbild(bild: Image.Image) -> Image.Image:
+    """Die Linien des Renderings. Das Weichzeichnen hält Poren und Hautflecken heraus."""
+    grau = cv2.GaussianBlur(np.array(bild.convert("L")), (5, 5), 0)
+    return Image.fromarray(cv2.Canny(grau, 25, 60)).convert("RGB")
+
+
+def genauigkeit(geraet: str) -> torch.dtype:
+    if geraet == "cuda":
+        return torch.float16
+    # Prozessoren mit bfloat16-Befehlen rechnen damit ein Mehrfaches schneller, andere deutlich langsamer.
+    if geraet == "cpu" and torch.ops.mkldnn._is_mkldnn_bf16_supported():
+        return torch.bfloat16
+    return torch.float32
+
+
 class Bildmodell:
     def __init__(self, einstellungen: Einstellungen = Einstellungen()):
         self.einstellungen = einstellungen
         self.geraet = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
         self.name = torch.cuda.get_device_name() if self.geraet == "cuda" else self.geraet.upper()
-        typ = torch.float16 if self.geraet == "cuda" else torch.float32
+        typ = genauigkeit(self.geraet)
 
-        steuernetz = ControlNetModel.from_pretrained(
-            "lllyasviel/control_v11f1p_sd15_depth", variant="fp16", torch_dtype=typ)
+        steuernetze = [
+            ControlNetModel.from_pretrained(name, variant="fp16", torch_dtype=typ)
+            for name in ("lllyasviel/control_v11f1p_sd15_depth", "lllyasviel/control_v11p_sd15_canny")]
         # Dieser Decoder verträgt halbe Genauigkeit, der eingebaute liefert damit gelegentlich schwarze Bilder.
         vae = AutoencoderKL.from_pretrained("stabilityai/sd-vae-ft-mse", torch_dtype=typ)
         self.pipe = StableDiffusionControlNetImg2ImgPipeline.from_pretrained(
-            "SG161222/Realistic_Vision_V5.1_noVAE", controlnet=steuernetz, vae=vae,
+            "SG161222/Realistic_Vision_V5.1_noVAE", controlnet=steuernetze, vae=vae,
             safety_checker=None, feature_extractor=None, requires_safety_checker=False, torch_dtype=typ)
         self.pipe.load_lora_weights(
             "latent-consistency/lcm-lora-sdv1-5", weight_name="pytorch_lora_weights.safetensors")
@@ -99,14 +119,15 @@ class Bildmodell:
         e = self.einstellungen
         # Das Modell rechnet in Achtelbildern, mit Vielfachen von 64 bleibt es auf der sicheren Seite.
         groesse = (BREITE, min(1024, max(256, 64 * round(BREITE * bild.height / bild.width / 64))))
+        start = bild.convert("RGB").resize(groesse, Image.Resampling.LANCZOS)
         return self.pipe(
             prompt_embeds=self._textvektor(werte),
-            image=bild.convert("RGB").resize(groesse, Image.Resampling.LANCZOS),
-            control_image=tiefe.convert("RGB").resize(groesse, Image.Resampling.LANCZOS),
+            image=start,
+            control_image=[tiefe.convert("RGB").resize(groesse, Image.Resampling.LANCZOS), kantenbild(start)],
             strength=e.staerke,
             num_inference_steps=e.schritte,
             guidance_scale=1.0,
-            controlnet_conditioning_scale=e.steuerung,
+            controlnet_conditioning_scale=[e.tiefe, e.kanten],
             # Der Zufall kommt immer von der CPU, dann liefert jeder Rechner dasselbe Startrauschen.
             generator=torch.Generator("cpu").manual_seed(e.seed if seed is None else seed),
         ).images[0]
