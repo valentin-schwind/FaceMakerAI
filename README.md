@@ -76,5 +76,5 @@ Die Reglerwerte heißen wie im alten Datensatz und haben denselben Bereich von 0
 
 ## Herkunft
 
-Modelle und Texturen stammen aus dem alten FaceMaker (GPL v2). Die Schrift Open Sans steht unter der SIL Open
+Modelle und Texturen stammen aus dem alten FaceMaker (GPL v2). Die Schrift Source Sans 3 steht unter der SIL Open
 Font License, das Bildmodell unter der CreativeML OpenRAIL-M.

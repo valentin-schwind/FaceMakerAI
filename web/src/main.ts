@@ -1,4 +1,4 @@
-import "@fontsource-variable/open-sans";
+import "@fontsource-variable/source-sans-3";
 import { Bedienfeld } from "./bedienfeld";
 import { ohneMakeup } from "./gesicht";
 import { HILFE, reglerTitel } from "./hilfe";
@@ -23,6 +23,7 @@ let kiZustand: [Zustand, Status | null] | null = null;
 let kiBild: { bild: ImageBitmap; stand: Stand } | null = null;
 let meldungsuhr = 0;
 let blickuhr = 0;
+let kopfuhr = 0;
 
 const leinwand = $<HTMLCanvasElement>("gesicht");
 const verlauf = new Verlauf<Werte>(werte, (a, b) => alsLink(a) === alsLink(b));
@@ -150,7 +151,13 @@ async function starte(): Promise<void> {
       && Math.abs(blick.drehung - kiBild.stand.blick.drehung) < 0.6
       && Math.abs(blick.neigung - kiBild.stand.blick.neigung) < 0.6
       && Math.abs(blick.hoehe - kiBild.stand.blick.hoehe) < 0.3;
-    kiAuflage.canvas.classList.toggle("sichtbar", zeigtKi && passt);
+    const sichtbar = zeigtKi && passt;
+    if (sichtbar !== kiAuflage.canvas.classList.contains("sichtbar")) {
+      kiAuflage.canvas.classList.toggle("sichtbar", sichtbar);
+      clearTimeout(kopfuhr);
+      if (sichtbar) kopfuhr = window.setTimeout(() => szene.zeigeKopf(false), 400); // erst nach dem Einblenden
+      else szene.zeigeKopf(true);
+    }
     const weite = (grad: number) => Math.tan((grad * Math.PI) / 360);
     kiAuflage.canvas.style.setProperty("--zoom", String(weite(FRONTAL.bildwinkel) / weite(blick.bildwinkel)));
   };

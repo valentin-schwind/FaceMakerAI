@@ -19,6 +19,7 @@ const FORMAT = 4 / 5;
 const ABSTAND = 1000;
 const GROESSE = 100;
 const RAD = Math.PI / 180;
+const KOPF: Teil[] = ["face", "lashes", "eyes"];
 const FLAECHE: Record<Teil, number> = { face: 1000, lashes: 1000, eyes: 512, shirt: 1000 };
 
 /** Materialwerte des alten FaceMaker, siehe shader.ts. */
@@ -51,6 +52,7 @@ export class Gesichtsszene {
   private readonly nurVerdecken = new MeshBasicMaterial({ colorWrite: false });
   /** Wird nach jedem sichtbaren Bild gerufen, mit dem Blick, der gerade zu sehen ist. */
   beiBild: ((blick: Readonly<Blick>) => void) | null = null;
+  private ohneKopf = false;
   private angefordert = false;
   private letzteZeit = 0;
 
@@ -153,8 +155,17 @@ export class Gesichtsszene {
 
   zeichne(): void {
     this.stelleKamera(this.kamera, this.ist);
+    for (const teil of KOPF) this.meshes[teil].visible = !this.ohneKopf;
     this.renderer.render(this.szene, this.kamera);
+    for (const teil of KOPF) this.meshes[teil].visible = true;
     this.beiBild?.(this.ist);
+  }
+
+  /** Auf der Bühne nur den Pullover zeigen, solange das KI-Gesicht davor liegt. Sonst schaut am Umriss ein Saum hervor. */
+  zeigeKopf(ja: boolean): void {
+    if (this.ohneKopf === !ja) return;
+    this.ohneKopf = !ja;
+    this.zeichneBald();
   }
 
   /** Porträt und Tiefenkarte in fester Breite, als Vorlage für das Bildmodell oder zum Speichern. */
