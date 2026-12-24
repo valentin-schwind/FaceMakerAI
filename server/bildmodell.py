@@ -131,8 +131,12 @@ class Bildmodell:
         fehlend = [p for p, _ in liste if p not in self._texte]
         if len(self._texte) + len(fehlend) > TEXTE:  # sonst wächst der Speicher mit jeder neuen Mischung
             self._texte = {p: self._texte[p] for p, _ in liste if p in self._texte}
-        if fehlend:  # höchstens 64 auf einmal
-            self._texte.update(zip(fehlend, self.pipe.encode_prompt(fehlend, self.geraet, 1, False)[0].split(1)))
+        # Bis zu 64 Texte fehlen, wenn alle Regler zwischen zwei Stufen stehen. In Gruppen brauchen sie weniger Speicher.
+        for i in range(0, len(fehlend), 16):
+            gruppe = fehlend[i:i + 16]
+            vektoren = self.pipe.encode_prompt(gruppe, self.geraet, 1, False)[0]
+            # Kopien, sonst hält jeder einzelne Vektor den Speicher seiner ganzen Gruppe fest.
+            self._texte.update((p, v.clone()) for p, v in zip(gruppe, vektoren.split(1)))
         return sum(self._texte[p] * anteil for p, anteil in liste)
 
     @torch.inference_mode()

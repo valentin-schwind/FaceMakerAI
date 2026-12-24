@@ -295,6 +295,7 @@ export class Frisur {
     const [laengste, ende] = [stufe(laenge, LAENGEN), stufe(laenge, ENDEN)];
     const { linien, bogen } = this;
     const weg = new Float32Array((SCHRITTE + 1) * 3);
+    const alt = [0, 0, 0];
     const fuelle = Math.min(1, laenge * 3);
 
     this.wurzeln.forEach((w, nr) => {
@@ -320,13 +321,16 @@ export class Frisur {
           r[0] += kamm * seite;
           r[1] -= fall;
           r[2] -= kamm * 0.35;
-          const l = Math.hypot(r[0], r[1], r[2]);
+          const l = Math.sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
           const schritt = Math.min(SCHRITT, hoechstens - gegangen);
-          const alt = [p[0], p[1], p[2]];
-          for (let k = 0; k < 3; k++) p[k] += (r[k] / l) * schritt;
+          for (let k = 0; k < 3; k++) {
+            alt[k] = p[k];
+            p[k] += (r[k] / l) * schritt;
+          }
           this.halteDraussen(p, alt, lage * weich(0, 0.2, gegangen + schritt), seite, w.z[2], nacken);
-          const echt = Math.hypot(p[0] - alt[0], p[1] - alt[1], p[2] - alt[2]) || 1e-6;
-          for (let k = 0; k < 3; k++) r[k] = (p[k] - alt[k]) / echt;
+          for (let k = 0; k < 3; k++) r[k] = p[k] - alt[k];
+          const echt = Math.sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]) || 1e-6;
+          for (let k = 0; k < 3; k++) r[k] /= echt;
           gegangen += echt;
           anzahl++;
           weg.set(p, anzahl * 3);
@@ -344,9 +348,11 @@ export class Frisur {
 
   /** Schiebt einen Punkt aus Kopf, Rumpf und Gesicht heraus. */
   private halteDraussen(p: number[], alt: number[], lage: number, seite: number, versatz: number, nacken: boolean): void {
-    const [x, y, z] = [p[0] - MITTE[0], p[1] - MITTE[1], p[2] - MITTE[2]];
-    const r = Math.hypot(x, y, z);
     if (p[1] > -0.62) {
+      const x = p[0] - MITTE[0];
+      const y = p[1] - MITTE[1];
+      const z = p[2] - MITTE[2];
+      const r = Math.sqrt(x * x + y * y + z * z);
       const soll = this.kopfradius(x, y, z, r) + 0.008 + lage;
       // Oben schmiegt sich das Haar an, weiter unten hängt es frei.
       const ziel = r < soll ? soll : r + (soll - r) * 0.6 * weich(0.1, 0.4, p[1]);
@@ -379,81 +385,101 @@ export class Frisur {
     const buendel = 0.15 + 0.5 * wellen;
     const ausschlag = 0.075 * Math.pow(wellen, 0.8) * fuelle;
     const wellenlaenge = 0.62 - 0.24 * wellen;
-    let linie = new Float32Array(PUNKTE * 3);
-    let neu = new Float32Array(PUNKTE * 3);
-    // Richtung der Strähne, nach außen und quer dazu. Einzelne Zahlen statt Listen, denn hier läuft alles 150.000-mal.
-    let [rx, ry, rz, ax, ay, az, qx, qy, qz] = [0, 0, 0, 0, 0, 0, 0, 0, 0];
-    const richte = (i: number) => {
-      const a = Math.max(0, i - 1) * 3;
-      const b = Math.min(PUNKTE - 1, i + 1) * 3;
-      rx = linie[b] - linie[a];
-      ry = linie[b + 1] - linie[a + 1];
-      rz = linie[b + 2] - linie[a + 2];
-      const l = Math.sqrt(rx * rx + ry * ry + rz * rz);
-      if (l < 1e-6) {
-        rx = rz = 0;
-        ry = -1;
-      } else {
-        rx /= l;
-        ry /= l;
-        rz /= l;
-      }
-      ax = linie[3 * i];
-      ay = Math.max(0, linie[3 * i + 1] - MITTE[1]);
-      az = linie[3 * i + 2] - MITTE[2] + 0.05;
-      const d = ax * rx + ay * ry + az * rz;
-      ax -= d * rx;
-      ay -= d * ry;
-      az -= d * rz;
-      const m = Math.sqrt(ax * ax + ay * ay + az * az) || 1;
-      ax /= m;
-      ay /= m;
-      az /= m;
-      qx = ry * az - rz * ay;
-      qy = rz * ax - rx * az;
-      qz = rx * ay - ry * ax;
-    };
+    const linie = new Float32Array(PUNKTE * 3);
+    const takt = (2 * Math.PI) / wellenlaenge;
     const locker = Float32Array.from({ length: PUNKTE }, (_, i) => buendel * weich(0.05, 0.9, i / (PUNKTE - 1)));
     const schmal = Float32Array.from({ length: PUNKTE }, (_, i) => {
       const t = i / (PUNKTE - 1);
       return weich(-0.15, 0.12, t) * (1 - 0.85 * weich(0.6, 1, t));
     });
+    // Läuft beim Ziehen eines Reglers für 170.000 Punkte je Bild. Deshalb einzelne Zahlen statt Listen und Hilfsfunktionen.
     for (let nr = 0; nr < STRAEHNEN; nr++) {
       const w = this.wurzeln[nr];
       const von = nr * PUNKTE * 3;
       const leit = w.leit * PUNKTE * 3;
       const s = bogen[nr];
       const aehnlich = weich(0.45, 0.15, Math.abs(bogen[w.leit] - s) / Math.max(s, 0.01));
-      for (let i = 0; i < 3 * PUNKTE; i++) {
-        const zu = aehnlich * locker[Math.floor(i / 3)];
-        linie[i] = linien[von + i] * (1 - zu) + linien[leit + i] * zu;
+      for (let i = 0; i < PUNKTE; i++) {
+        const zu = aehnlich * locker[i];
+        for (let o = 3 * i; o < 3 * i + 3; o++) linie[o] = linien[von + o] + (linien[leit + o] - linien[von + o]) * zu;
       }
-      if (ausschlag > 0 && s > 0) {
-        for (let i = 0; i < PUNKTE; i++) {
-          richte(i);
-          const ort = (i / (PUNKTE - 1)) * s;
-          const a = ausschlag * weich(0.08, 0.6, ort) * (0.7 + 0.5 * w.z[2]);
-          const winkel = w.phase + (ort / wellenlaenge) * 2 * Math.PI;
-          const seitlich = a * Math.sin(winkel);
-          const vor = a * 0.55 * (1 + Math.cos(winkel));
-          neu[3 * i] = linie[3 * i] + qx * seitlich + ax * vor;
-          neu[3 * i + 1] = linie[3 * i + 1] + qy * seitlich + ay * vor;
-          neu[3 * i + 2] = linie[3 * i + 2] + qz * seitlich + az * vor;
-        }
-        [linie, neu] = [neu, linie];
-      }
+      const wellig = ausschlag > 0 && s > 0;
+      const hub = ausschlag * (0.7 + 0.5 * w.z[2]);
       const dicke = s > 0 ? 0.0035 + 0.005 * w.z[3] : 0;
       // Tiefer liegende Strähnen bekommen weniger Licht.
       const licht = (0.78 + 0.22 * w.z[0]) * (0.9 + 0.2 * w.z[3]);
       for (let i = 0; i < PUNKTE; i++) {
-        richte(i);
+        const o = 3 * i;
+        const a = i > 0 ? o - 3 : o;
+        const b = i < PUNKTE - 1 ? o + 3 : o;
+        // Richtung der Strähne (r), nach außen (a) und quer dazu (q).
+        let rx = linie[b] - linie[a];
+        let ry = linie[b + 1] - linie[a + 1];
+        let rz = linie[b + 2] - linie[a + 2];
+        let l = Math.sqrt(rx * rx + ry * ry + rz * rz);
+        if (l < 1e-6) {
+          rx = rz = 0;
+          ry = -1;
+          l = 1;
+        }
+        rx /= l;
+        ry /= l;
+        rz /= l;
+        let x = linie[o];
+        let y = linie[o + 1];
+        let z = linie[o + 2];
+        let ax = x;
+        let ay = Math.max(0, y - MITTE[1]);
+        let az = z - MITTE[2] + 0.05;
+        let d = ax * rx + ay * ry + az * rz;
+        ax -= d * rx;
+        ay -= d * ry;
+        az -= d * rz;
+        l = Math.sqrt(ax * ax + ay * ay + az * az) || 1;
+        ax /= l;
+        ay /= l;
+        az /= l;
+        let qx = ry * az - rz * ay;
+        let qy = rz * ax - rx * az;
+        let qz = rx * ay - ry * ax;
+        if (wellig) {
+          const ort = (i / (PUNKTE - 1)) * s;
+          const h = hub * weich(0.08, 0.6, ort);
+          const sinus = h * Math.sin(w.phase + ort * takt);
+          const kosinus = h * Math.cos(w.phase + ort * takt);
+          const vor = 0.55 * (h + kosinus);
+          x += qx * sinus + ax * vor;
+          y += qy * sinus + ay * vor;
+          z += qz * sinus + az * vor;
+          // Die Welle dreht auch die Richtung, das ist die Ableitung der Auslenkung.
+          const quer = kosinus * takt;
+          const hoch = -0.55 * sinus * takt;
+          rx += qx * quer + ax * hoch;
+          ry += qy * quer + ay * hoch;
+          rz += qz * quer + az * hoch;
+          l = Math.sqrt(rx * rx + ry * ry + rz * rz) || 1;
+          rx /= l;
+          ry /= l;
+          rz /= l;
+          d = ax * rx + ay * ry + az * rz;
+          ax -= d * rx;
+          ay -= d * ry;
+          az -= d * rz;
+          l = Math.sqrt(ax * ax + ay * ay + az * az) || 1;
+          ax /= l;
+          ay /= l;
+          az /= l;
+          qx = ry * az - rz * ay;
+          qy = rz * ax - rx * az;
+          qz = rx * ay - ry * ax;
+        }
         for (let j = 0; j < 2; j++) {
           const seite = 2 * j - 1;
           const breite = seite * dicke * schmal[i];
           const e = (nr * PUNKTE + i) * 2 + j;
-          position[3 * e] = linie[3 * i] + qx * breite;
-          position[3 * e + 1] = linie[3 * i + 1] + qy * breite;
-          position[3 * e + 2] = linie[3 * i + 2] + qz * breite;
+          position[3 * e] = x + qx * breite;
+          position[3 * e + 1] = y + qy * breite;
+          position[3 * e + 2] = z + qz * breite;
           normal[3 * e] = ax + qx * seite * 0.45;
           normal[3 * e + 1] = ay + qy * seite * 0.45;
           normal[3 * e + 2] = az + qz * seite * 0.45;
