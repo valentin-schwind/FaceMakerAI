@@ -1,0 +1,6 @@
+{
+ "P1":{"prompt":"a 25 year old northern european woman with red hair combed back, freckles","regler":{"faceGender":0,"skinColor":0.85,"hairColor":0.75,"eyebrowsColor":0.75,"eyeColor":0.67,"noseWidth":0.3,"noseShape":0.3,"cheeksBone":0.65,"jawShape":0.3,"eyeSize":0.65,"mouthWidth":0.6}},
+ "P2":{"prompt":"a 62 year old mediterranean man with short grey hair, wrinkles","regler":{"faceGender":1,"skinColor":0.6,"hairColor":0.0,"eyebrowsColor":0.0,"noseLength":0.75,"noseShape":0.75,"noseWidth":0.65,"jawShape":0.75,"jawLength":0.65,"mouthVolume":0.2,"eyeOpening":0.35,"earSize":0.7,"skinDetails":0.9}},
+ "P3":{"prompt":"a 45 year old black african woman with very short black hair","regler":{"faceGender":0.15,"skinColor":0.2,"hairColor":0.0,"eyebrowsColor":0.0,"noseWidth":0.8,"noseBridge":0.7,"mouthVolume":0.85,"cheeksBone":0.35,"foreheadHeight":0.65,"eyeDistance":0.6}},
+ "P4":{"prompt":"a 32 year old east asian man with short black hair","regler":{"faceGender":0.85,"skinColor":0.75,"hairColor":0.0,"eyebrowsColor":0.0,"eyeShape":1.0,"noseLength":0.4,"noseBridge":0.6,"cheeksBone":0.3,"jawLength":0.4,"eyebrowsShape":0.3,"eyeDepth":0.35}}
+}

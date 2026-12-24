@@ -5,8 +5,8 @@ const srv=http.createServer((q,s)=>{const u=decodeURIComponent(q.url.split('?')[
  const f=path.join(root,path.normalize(u));fs.readFile(f,(e,d)=>{if(e){s.statusCode=404;return s.end()}s.setHeader('content-type',mime[path.extname(f)]||'application/octet-stream');s.end(d)})}).listen(8123);
 (async()=>{const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
 const p=await b.newPage({viewport:{width:768,height:768}});p.on('pageerror',e=>console.log('ERR',e.message));
-await p.goto('http://localhost:8123/faceMaker.html');
-await p.waitForFunction(()=>window.faceMorphingVerts&&faceMorphingVerts.face.length==63&&faceMorphingVerts.lashes.length==22&&faceMorphingVerts.eyes.length==11&&faceMorphingVerts.shirt.length==3,null,{timeout:100000});
+await p.route(u=>u.hostname!='localhost',r=>r.abort());await p.goto('http://localhost:8123/faceMaker.html');
+await p.waitForFunction(()=>window.faceMorphingVerts&&faceMorphingVerts.face.length==63&&faceMorphingVerts.lashes.length==22&&faceMorphingVerts.eyes.length==11&&faceMorphingVerts.shirt.length==3,null,{timeout:60000,polling:300});
 await p.waitForTimeout(3000);
 await p.evaluate(()=>{window.requestAnimationFrame=()=>0;document.querySelectorAll('body *').forEach(e=>{if(!e.closest('#container3D')&&!e.querySelector('#container3D'))e.style.display='none'});
  renderer.setSize(768,768);camera.aspect=1;camera.fov=20;
