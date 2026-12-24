@@ -74,7 +74,7 @@ export const GRUPPEN: { id: Gruppe; titel: Text }[] = [
 const HAARE = [
   t("schwarz", "black"),
   t("brünett", "brunette"),
-  t("mittelblond", "medium blonde"),
+  t("blond", "blonde"),
   t("rot", "red"),
   t("hellblond", "bright blonde"),
 ];
@@ -142,7 +142,7 @@ export const REGLER: Regler[] = [
     art: "formfolge", gruppe: "eyebrows", name: "eyebrowsShape", titel: t("Brauenform", "Eyebrows Shape"),
     stufen: [
       t("spitz", "pointed"), t("gerade", "straight"), t("normal", "normal"), t("rund", "round"),
-      t("hakenförmig", "hooked"),
+      t("hakig", "hooked"),
     ],
     formen: ["eyebrows_pointed", "eyebrows_straight", null, "eyebrows_round", "eyebrows_hooked"],
     standard: 0.5, blick: BRAUEN,
