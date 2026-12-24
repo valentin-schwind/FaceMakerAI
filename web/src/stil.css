@@ -1,12 +1,11 @@
 /* Aufbau und Maße des alten FaceMaker: dunkle Bühne, helle Reglergruppen an beiden Rändern, Zeilen mit 42 Punkten.
-   Regler und Knöpfe sind neu gezeichnet. Orange zeigt, was verändert ist oder gerade angefasst wird. */
+   Auch Schienen, Griffe und graue runde Knöpfe folgen dem alten Editor. Orange zeigt, was verändert ist oder gerade angefasst wird. */
 :root {
   color-scheme: light;
-  --feld: #f7f7f7f2;
+  --feld: #ebebebf5;
   --glas: blur(18px) saturate(1.3);
   --orange: #f58825;
-  --grau: #5c5c5c;
-  --linie: #0000001a;
+  --grau: #6b6b6b;
   --schatten: 0 6px 24px #00000059;
   --seite: 348px;
   /* 42 wie früher. In niedrigen Fenstern rücken die 20 Zeilen zusammen, aber nur, solange die Schrift Platz hat. */
@@ -23,13 +22,13 @@ body {
   overflow: hidden;
   background: #0b0b0b;
   color: #000;
-  font: 500 16px/1.25 "Source Sans 3 Variable", "Source Sans 3", Arial, sans-serif;
+  font: 500 15px/1.25 "Figtree Variable", Figtree, Arial, sans-serif;
 }
 
 button { font: inherit; letter-spacing: inherit; color: inherit; border: 0; padding: 0; background: none; cursor: pointer; }
 button:disabled { opacity: 0.35; cursor: default; }
 :focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; }
-h2 { margin: 0; font-size: 16px; font-weight: 700; }
+h2 { margin: 0; font-size: 15px; font-weight: 700; }
 svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 svg .voll { fill: currentColor; stroke: none; }
 
@@ -98,76 +97,69 @@ body:not(.bereit) #felder { visibility: hidden; }
 .seite { position: absolute; top: 0; width: calc(var(--seite) + 2px); max-height: 100%; overflow: hidden auto; scrollbar-width: thin; padding: 1px 1px 12px; }
 #links { left: 0; }
 #rechts { right: 0; }
-.gruppe { margin-bottom: 1px; border-radius: 6px; background: var(--feld); backdrop-filter: var(--glas); box-shadow: var(--schatten); }
+.gruppe { margin-bottom: 1px; border-radius: 4px; background: var(--feld); backdrop-filter: var(--glas); box-shadow: var(--schatten); }
 .gruppe.geloest { position: fixed; z-index: 3; }
-.gruppe > header { display: flex; align-items: center; justify-content: space-between; height: 26px; padding: 0 6px 0 8px; border-radius: 6px 6px 0 0; background: #fff; cursor: move; touch-action: none; user-select: none; }
+.gruppe > header { display: flex; align-items: center; justify-content: space-between; height: 26px; padding: 0 6px 0 8px; border-radius: 4px 4px 0 0; background: #fff; cursor: move; touch-action: none; user-select: none; }
 .gruppe.gewaehlt > header { background: var(--orange); }
-.frage { width: 20px; height: 20px; border-radius: 50%; color: var(--grau); font-weight: 700; line-height: 20px; }
-.frage:hover { background: #0000001a; color: #000; }
+.frage { width: 18px; height: 18px; margin-right: 1px; border-radius: 50%; background: var(--grau); color: #fff; font-size: 13px; font-weight: 700; line-height: 18px; }
+.frage:hover, .rund:hover, .runde button:hover:not(:disabled) { background: #222; }
 
 .zeile { display: grid; grid-template-columns: 118px 1fr 22px; align-items: center; column-gap: 6px; height: var(--zeile); padding: 0 6px; }
-.zeile:hover, .zeile:focus-within { background: #fffc; }
+.zeile:hover, .zeile:focus-within { background: #fff; }
 .zeile label { line-height: 1.15; }
 .schiene { position: relative; height: 100%; }
 /* Teilstriche wie früher: 20 Schritte, jeder fünfte Strich ist lang. Die äußeren liegen unter der Mitte des Griffs. */
 .schiene::before {
   content: "";
   position: absolute;
-  inset: 14px 8.5px auto;
+  inset: 15px 8.5px auto;
   height: 6px;
   background:
     repeating-linear-gradient(90deg, #555 0 1px, #0000 0 calc((100% - 1px) / 4)) 0 0 / 100% 6px no-repeat,
     repeating-linear-gradient(90deg, #777 0 1px, #0000 0 calc((100% - 1px) / 20)) 0 0 / 100% 4px no-repeat;
 }
-.schiene small, .schiene output { position: absolute; top: 20px; font-size: 14px; line-height: 16px; white-space: nowrap; color: #1a1a1a; }
+.schiene small, .schiene output { position: absolute; top: 21px; font-size: 13px; line-height: 16px; white-space: nowrap; color: #222; }
 .schiene small:last-of-type { right: 0; }
 .schiene output {
   left: clamp(20px, 9px + var(--ort) * (100% - 18px), 100% - 20px);
   translate: -50%;
   padding: 0 5px;
   border-radius: 3px;
-  background: #0000000f;
+  background: #fff;
   pointer-events: none;
 }
 .schiene output:empty { display: none; }
 
 input[type="range"] { appearance: none; position: absolute; top: 0; left: 0; width: 100%; height: 20px; margin: 0; background: none; cursor: pointer; touch-action: pan-y; }
-input[type="range"] {
-  --ab: calc(9px + min(var(--start), var(--ort)) * (100% - 18px));
-  --bis: calc(9px + max(var(--start), var(--ort)) * (100% - 18px));
-  --bahn: var(--verlauf, linear-gradient(90deg, #0000 var(--ab), var(--orange) 0 var(--bis), #0000 0) #00000033);
-}
-input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--bahn); }
-input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--bahn); }
-.farbig input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; }
-.farbig input::-moz-range-track { height: 6px; border-radius: 3px; }
+/* Dunkle Schiene, heller Griff mit Punkt. Der Punkt wird orange, sobald der Regler verändert ist. */
+input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--verlauf, #707070); }
+input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: var(--verlauf, #707070); }
 input[type="range"]::-webkit-slider-thumb {
   appearance: none;
   width: 18px;
   height: 18px;
-  margin-top: -7px;
+  margin-top: -6px;
   border: 0;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 0 0.5px #0003, 0 1px 4px #00000073;
-  transition: box-shadow 0.15s;
+  background: radial-gradient(circle, var(--punkt, #7a7a7a) 3.5px, #0000 4.2px), linear-gradient(#fff, #e4e4e4);
+  box-shadow: 0 0 0 1px var(--rand, #0000004d), 0 1px 4px #00000080;
 }
-.farbig input::-webkit-slider-thumb { margin-top: -6px; }
 input[type="range"]::-moz-range-thumb {
   width: 18px;
   height: 18px;
   border: 0;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 0 0.5px #0003, 0 1px 4px #00000073;
+  background: radial-gradient(circle, var(--punkt, #7a7a7a) 3.5px, #0000 4.2px), linear-gradient(#fff, #e4e4e4);
+  box-shadow: 0 0 0 1px var(--rand, #0000004d), 0 1px 4px #00000080;
 }
+.geaendert input { --punkt: var(--orange); }
+input[type="range"]:is(:hover, :active, :focus-visible) { --rand: var(--orange); }
 input[type="range"]:focus-visible { outline: 0; }
-input[type="range"]:is(:hover, :active, :focus-visible)::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--orange), 0 1px 4px #00000073; }
-input[type="range"]:is(:hover, :active, :focus-visible)::-moz-range-thumb { box-shadow: 0 0 0 3px var(--orange), 0 1px 4px #00000073; }
+input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--orange); }
+input[type="range"]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--orange); }
 
-.rund { width: 22px; height: 22px; border-radius: 50%; color: var(--grau); opacity: 0.5; }
-.geaendert .rund { opacity: 1; }
-.rund:hover { opacity: 1; background: #0000001a; color: #000; }
+.rund { width: 20px; height: 20px; border-radius: 50%; background: var(--grau); color: #fff; }
+.rund svg { scale: 1.25; stroke-width: 2.6; }
 
 /* Knöpfe unten rechts */
 #werkzeuge > header { height: 28px; }
@@ -175,11 +167,10 @@ input[type="range"]:is(:hover, :active, :focus-visible)::-moz-range-thumb { box-
 #sprache:hover { color: #000; }
 .knoepfe { display: flex; align-items: center; gap: 10px; padding: 7px; }
 .runde { flex: none; display: grid; grid-template-columns: repeat(5, 32px); gap: 6px 7px; }
-.runde button { width: 32px; height: 32px; border-radius: 8px; background: #0000000f; color: #333; }
-.runde button:hover:not(:disabled) { background: #00000026; color: #000; }
-#kamera[aria-pressed="true"] { background: #333; color: #fff; }
-#sichern { flex: 1; height: 48px; border-radius: 10px; background: var(--orange); font-size: 16px; font-weight: 600; }
-#sichern:hover { background: #ff9d45; }
+.runde button { width: 32px; height: 32px; padding: 2px; border-radius: 50%; background: var(--grau); color: #fff; }
+#kamera[aria-pressed="true"] { background: #222; }
+#sichern { flex: 1; height: 48px; border-radius: 4px; background: #d6d6d6; font-size: 16px; font-weight: 600; }
+#sichern:hover { background: var(--orange); }
 
 /* Menü und Erklärungen */
 #sichern-menue { position: fixed; inset: auto; margin: 0; padding: 5px; border: 0; border-radius: 12px; background: #fff; box-shadow: var(--schatten); }
@@ -213,7 +204,7 @@ input[type="range"]:is(:hover, :active, :focus-visible)::-moz-range-thumb { box-
 @media (max-width: 1150px) {
   :root { --seite: 300px; }
   .zeile { grid-template-columns: 98px 1fr 22px; column-gap: 5px; }
-  .zeile label { font-size: 15px; line-height: 1.05; hyphens: auto; }
+  .zeile label { font-size: 14px; line-height: 1.05; hyphens: auto; }
   .knoepfe { flex-wrap: wrap; }
   #sichern { flex: 1 0 100%; height: 40px; }
 }
@@ -232,8 +223,8 @@ input[type="range"]:is(:hover, :active, :focus-visible)::-moz-range-thumb { box-
   .seite { position: static; width: auto; max-height: none; overflow: visible; padding: 0; }
   .gruppe { box-shadow: none; border-radius: 0; }
   .gruppe > header { height: 32px; border-radius: 0; cursor: default; touch-action: auto; }
-  .frage, .rund { width: 32px; height: 32px; line-height: 32px; }
-  .zeile { grid-template-columns: 122px 1fr 32px; column-gap: 12px; padding: 0 12px; }
+  .frage, .rund { width: 32px; height: 32px; margin: 0; border: 4px solid #0000; background-clip: padding-box; line-height: 24px; }
+  .zeile { grid-template-columns: 134px 1fr 32px; column-gap: 12px; padding: 0 12px; }
   .zeile label { font-size: 17px; }
   .schiene { height: 40px; }
   .schiene small, .schiene output { top: 24px; font-size: 15px; }
@@ -241,7 +232,7 @@ input[type="range"]:is(:hover, :active, :focus-visible)::-moz-range-thumb { box-
   input[type="range"] { top: -4px; height: 32px; }
   .knoepfe { padding: 12px; }
   .runde { gap: 10px 12px; grid-template-columns: repeat(5, 44px); }
-  .runde button { width: 44px; height: 44px; }
+  .runde button { width: 44px; height: 44px; padding: 5px; }
   #ordnen { display: none; }
   #kasten { padding: 20px; }
 }

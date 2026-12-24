@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@fontsource-variable/source-sans-3": "^5.3.2",
+    "@fontsource-variable/figtree": "^5.3.1",
     "three": "^0.188.0"
   },
   "devDependencies": {

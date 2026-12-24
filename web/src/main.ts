@@ -1,4 +1,4 @@
-import "@fontsource-variable/source-sans-3";
+import "@fontsource-variable/figtree";
 import { Bedienfeld } from "./bedienfeld";
 import { ohneMakeup } from "./gesicht";
 import { HILFE, reglerTitel } from "./hilfe";
