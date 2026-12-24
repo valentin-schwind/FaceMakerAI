@@ -9,7 +9,7 @@ from PIL import Image
 
 import angleichen
 from app import baue_app
-from bildmodell import AUGEN, GESCHLECHT, HAARE, HAUT, beschreibungen, zwischen
+from bildmodell import AUGEN, GESCHLECHT, HAARE, HAUT, LAENGEN, beschreibungen, zwischen
 
 
 class Attrappe:
@@ -77,7 +77,19 @@ def test_beschreibungen_sind_stetig():
         liste = beschreibungen(werte)
         assert sum(g for _, g in liste) == pytest.approx(1)
         assert all("adult" in p and "30 years old" in p for p, _ in liste)
-    assert len(GESCHLECHT) == 2 and len(AUGEN) == 7
+    assert len(GESCHLECHT) == 2 and len(AUGEN) == 7 and len(LAENGEN) == 5
+
+
+def test_beschreibungen_nennen_die_frisur():
+    def einzige(**werte):
+        (prompt, anteil), = beschreibungen({"faceGender": 0, "eyeColor": 0, **werte})
+        assert anteil == pytest.approx(1)
+        return prompt
+
+    assert "short medium blonde hair combed back" in einzige()
+    assert einzige(hairWaves=0.3) == einzige()  # ohne offenes Haar gibt es keine Wellen
+    assert "long loose soft curly medium blonde hair" in einzige(hairLength=1, hairWaves=1)
+    assert "chin-length soft straight ginger red hair" in einzige(hairLength=0.5, hairColor=0.75)
 
 
 def test_haare_folgen_dem_rendering():
@@ -93,6 +105,9 @@ def test_haare_folgen_dem_rendering():
     assert np.abs(oben - (60, 40, 30)).max() <= 2 and np.abs(unten - (200, 180, 120)).max() <= 2
     oben, _ = oben_unten(hell, dunkel, maske, 0)  # auch bei heller Haut nicht heller, aber im eigenen Ton
     assert oben.max() < 80
+    farbig = Image.new("RGB", (64, 64), (60, 20, 10))
+    ohne, mit = (np.array(angleichen.haare(farbig, dunkel, maske, 0, f)).astype(int)[10, 32] for f in (0, 1))
+    assert mit[0] - mit[2] < ohne[0] - ohne[2] - 10  # auf Wunsch auch im Farbton
     oben, _ = oben_unten(dunkel, hell, maske, 0)  # nie aufhellen
     assert np.abs(oben - (60, 40, 30)).max() <= 2
 

@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ANORDNUNG } from "../src/bedienfeld";
 import { HILFE } from "../src/hilfe";
-import { ebenen, gewichte, TEILE, TEXTUREN } from "../src/gesicht";
+import { Frisur } from "../src/frisur";
+import { ebenen, gewichte, KOERPER, TEILE, TEXTUREN } from "../src/gesicht";
 import { baueNetze } from "../src/modelle";
 import { alsLink, ausLink, pruefeWerte, REGLER, standardwerte, zufallswerte, zwischenStufen } from "../src/regler";
 
@@ -12,9 +13,9 @@ const roh = readFileSync(new URL("modelle.bin", assets));
 const daten = roh.buffer.slice(roh.byteOffset, roh.byteOffset + roh.byteLength) as ArrayBuffer;
 
 describe("Regler", () => {
-  it("sind die 37 des alten FaceMaker", () => {
-    expect(REGLER).toHaveLength(37);
-    expect(new Set(REGLER.map((r) => r.name)).size).toBe(37);
+  it("sind die 37 des alten FaceMaker und zwei für die Frisur", () => {
+    expect(REGLER.slice(37).map((r) => r.name)).toEqual(["hairLength", "hairWaves"]);
+    expect(new Set(REGLER.map((r) => r.name)).size).toBe(39);
   });
 
   it("stehen alle einmal im Bedienfeld und in der Hilfe, in ihrer Gruppe", () => {
@@ -39,7 +40,7 @@ describe("Regler", () => {
 
   it("wirken alle: jeder ändert Form oder Farbe", () => {
     const bild = (w: ReturnType<typeof standardwerte>) =>
-      JSON.stringify([[...gewichte(w)], TEILE.map((t) => ebenen(t, w))]);
+      JSON.stringify([[...gewichte(w)], TEILE.map((t) => ebenen(t, w)), w.hairLength, w.hairWaves]);
     for (const r of REGLER) {
       for (const ende of [0, 1]) {
         if (ende === r.standard) continue;
@@ -71,6 +72,12 @@ describe("Speichern", () => {
     for (const r of REGLER) expect(zurueck[r.name]).toBeCloseTo(w[r.name], 3);
   });
 
+  it("liest Links aus der Zeit vor der Frisur", () => {
+    const w: Record<string, number> = { ...zufallswerte(), hairLength: 0, hairWaves: 0 };
+    const zurueck = ausLink(alsLink(w).slice(0, 74))!;
+    for (const r of REGLER) expect(zurueck[r.name], r.name).toBeCloseTo(w[r.name], 3);
+  });
+
   it("weist fremde Links ab und begrenzt fremde Werte", () => {
     expect(ausLink("abschnitt")).toBeNull();
     expect(ausLink("z".repeat(74))!.faceGender).toBe(1);
@@ -93,10 +100,51 @@ describe("Netz", () => {
   });
 
   it("hat nach jeder Verformung gültige Normalen", () => {
-    for (const teil of TEILE) {
+    for (const teil of KOERPER) {
       netze[teil].verforme(gewichte(zufallswerte()));
       const n = netze[teil].geometrie.getAttribute("normal").array;
       expect(n.every(Number.isFinite), teil).toBe(true);
     }
+  });
+});
+
+describe("Frisur", () => {
+  const netze = baueNetze(angaben, daten);
+  // Ungefähr die Fläche der Haartextur, Bilder gibt es in diesem Test nicht.
+  const frisur = new Frisur(netze.face, netze.shirt, (u, v) => Number(v > 0.62 + 0.18 * Math.max(0, 1 - Math.abs(u - 0.5) / 0.25)));
+  const forme = (hairLength: number, hairWaves = 0, faceGender = 0.5) => {
+    const w = { ...standardwerte(), hairLength, hairWaves, faceGender };
+    for (const t of KOERPER) netze[t].verforme(gewichte(w));
+    frisur.forme(w, gewichte(w));
+    return frisur.geometrie.getAttribute("position").array;
+  };
+  const tiefste = (p: ArrayLike<number>) => {
+    let y = Infinity;
+    for (let i = 1; i < p.length; i += 3) y = Math.min(y, p[i]);
+    return y;
+  };
+
+  it("wird mit dem Regler länger", () => {
+    const enden = [0.25, 0.5, 0.75, 1].map((l) => tiefste(forme(l)));
+    for (let i = 1; i < enden.length; i++) expect(enden[i]).toBeLessThan(enden[i - 1] - 0.15);
+  });
+
+  it("lässt das Gesicht in jeder Länge frei", () => {
+    for (const l of [0.25, 0.5, 0.75, 1]) for (const wellen of [0, 1]) {
+      const p = forme(l, wellen);
+      let verdeckt = 0;
+      for (let i = 0; i < p.length; i += 3) {
+        if (Math.abs(p[i]) < 0.28 && p[i + 1] > -0.5 && p[i + 1] < 0.3 && p[i + 2] > -0.1) verdeckt++;
+      }
+      expect(verdeckt, `Länge ${l}, Wellen ${wellen}`).toBe(0);
+    }
+  });
+
+  it("hat gültige Punkte und kehrt in jede Form zurück", () => {
+    const vorher = Float32Array.from(forme(0.6, 0.7));
+    expect(vorher.every(Number.isFinite)).toBe(true);
+    expect(frisur.geometrie.getAttribute("normal").array.every(Number.isFinite)).toBe(true);
+    for (const l of [0, 0.2, 0.4, 0.9]) forme(l, 1, l);
+    expect(Buffer.from(forme(0.6, 0.7).buffer).equals(Buffer.from(vorher.buffer))).toBe(true);
   });
 });

@@ -13,6 +13,8 @@ export const HILFE: Record<Gruppe, { titel: Text; einleitung?: Text; regler: Rec
       skinDetails: t("zeigt Unebenheiten auf der Haut.", "sets how smooth or porous the skin is."),
       skinColor: t("bestimmt die Pigmentierung des Gesichts.", "sets the pigmentation of the face."),
       hairColor: t("blendet zwischen schwarz, brünett, blond, rot und hellblond.", "blends between black, brunette, blonde, red and bright blonde."),
+      hairLength: t("lässt das Haar offen fallen, von kurz bis lang. Ganz links ist es zurückgekämmt.", "lets the hair fall loose, from short to long. At the far left it is combed back."),
+      hairWaves: t("macht offenes Haar glatt, wellig oder lockig.", "makes loose hair straight, wavy or curly."),
     },
   },
   eyes: {

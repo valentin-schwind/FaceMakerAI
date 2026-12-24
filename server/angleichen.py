@@ -132,11 +132,12 @@ def mund(ki: Image.Image, punkte_ki: np.ndarray, punkte: np.ndarray, spalt: floa
     return verzerre([ki], punkte_ki[LIPPEN], ziel[LIPPEN], punkte_ki[FEST])[0]
 
 
-def haare(ki: Image.Image, rendering: Image.Image, maske: Image.Image, dunkle_haut: float) -> Image.Image:
+def haare(ki: Image.Image, rendering: Image.Image, maske: Image.Image, dunkle_haut: float, farbton: float = 0) -> Image.Image:
     """Haare werden im Mittel nie heller als im Rendering.
 
     Je dunkler die Haut (`dunkle_haut` von 0 bis 1), desto mehr übernehmen sie auch dessen Farbton und Kontrast.
-    Sonst wirken sie durch helle Strähnen blond. Bei heller Haut trifft das Bildmodell den Ton selbst besser.
+    Sonst wirken sie durch helle Strähnen blond. Bei heller Haut trifft das Bildmodell den Ton selbst besser. `farbton` ist
+    der Anteil, den sie mindestens vom Farbton des Renderings übernehmen.
     """
     def lab(bild):
         return cv2.cvtColor(np.array(bild.convert("RGB")).astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
@@ -149,7 +150,7 @@ def haare(ki: Image.Image, rendering: Image.Image, maske: Image.Image, dunkle_ha
     vorbild, eigene = lab(rendering)[sicher], vorher[sicher]
     ist, mitte = eigene.mean(0), eigene.mean(0)
     mitte[0] = min(ist[0], vorbild[:, 0].mean())
-    mitte[1:] += dunkle_haut * (vorbild.mean(0) - ist)[1:]
+    mitte[1:] += max(dunkle_haut, farbton) * (vorbild.mean(0) - ist)[1:]
     kontrast = np.minimum(1, vorbild.std(0) / np.maximum(eigene.std(0), 1e-3))
     kontrast = 1 + dunkle_haut * (kontrast - 1)
     kontrast[0] *= mitte[0] / max(ist[0], 1e-3)

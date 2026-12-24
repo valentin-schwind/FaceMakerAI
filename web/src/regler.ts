@@ -1,5 +1,5 @@
 /**
- * Alle 37 Regler des FaceMaker als Daten.
+ * Alle Regler als Daten: die 37 des alten FaceMaker und dahinter die neuen für die Frisur.
  *
  * Namen, Reihenfolge der Enden und Wertebereich (0 bis 1) sind dieselben wie im alten FaceMaker,
  * damit gespeicherte Gesichter aus dem alten Datensatz weiter passen.
@@ -194,7 +194,18 @@ export const REGLER: Regler[] = [
   besonders("makeUp", "lipStick", t("Lippenstift", "Lipstick"), OHNE_STARK, 0, blick(1.57, 0, 6, -30)),
   besonders("makeUp", "rouge", t("Rouge", "Rouge"), OHNE_STARK, 0, blick(0.8, 0, 9, -10)),
   besonders("makeUp", "eyeShadow", t("Lidschatten", "Eye Shadow"), OHNE_STARK, 0, blick(1.57, 0, 6, 5)),
+
+  // Neu in FaceMakerAI. Neue Regler immer hinten anfügen, an der Reihenfolge hängen die Links.
+  besonders("general", "hairLength", t("Haarlänge", "Hair Length"), [
+    t("zurückgekämmt", "combed back"), t("kurz", "short"), t("kinnlang", "chin"), t("schulterlang", "shoulder"),
+    t("lang", "long"),
+  ], 0, blick(1.57, 0, 9.25, -8)),
+  besonders("general", "hairWaves", t("Wellen", "Waves"),
+    [t("glatt", "straight"), t("wellig", "wavy"), t("lockig", "curly")], 0, blick(1.57, 0, 9.25, -8)),
 ];
+
+/** So viele Regler hatten Links, bevor es die Frisur gab. */
+const ALTE_REGLER = 37;
 
 export const REGLER_NACH_NAME = new Map(REGLER.map((r) => [r.name, r]));
 
@@ -224,6 +235,8 @@ export function zufallswerte(zufall: () => number = Math.random): Werte {
   werte.skinColor = 0.12 + 0.7 * zufall();
   werte.hairColor = zufall();
   werte.eyeColor = zufall();
+  werte.hairLength = zufall() < 0.6 * werte.faceGender ? 0.3 * zufall() : 0.2 + 0.8 * zufall();
+  werte.hairWaves = zufall();
   werte.eyebrowsColor = Math.min(1, Math.max(0, werte.hairColor + 0.2 * (zufall() - 0.6)));
   werte.eyebrowsLine = mitte();
   if (werte.faceGender < 0.45) for (const n of ["lipStick", "rouge", "eyeShadow"]) werte[n] = 0.6 * zufall() * zufall();
@@ -244,8 +257,8 @@ export function alsLink(werte: Werte): string {
 }
 
 export function ausLink(text: string): Werte | null {
-  if (text.length !== REGLER.length * 2 || !/^[0-9a-z]+$/.test(text)) return null;
+  if (![ALTE_REGLER, REGLER.length].includes(text.length / 2) || !/^[0-9a-z]+$/.test(text)) return null;
   return pruefeWerte(
-    Object.fromEntries(REGLER.map((r, i) => [r.name, parseInt(text.slice(2 * i, 2 * i + 2), 36) / 1000])),
+    Object.fromEntries(REGLER.slice(0, text.length / 2).map((r, i) => [r.name, parseInt(text.slice(2 * i, 2 * i + 2), 36) / 1000])),
   );
 }

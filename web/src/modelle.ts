@@ -1,7 +1,7 @@
 /** Lädt die umgewandelten FaceMaker-Modelle und verformt sie nach Gewichten. */
 
 import { BufferAttribute, BufferGeometry, Sphere, Vector3 } from "three";
-import { TEILE, zielname, type Teil } from "./gesicht";
+import { KOERPER, zielname, type Koerperteil } from "./gesicht";
 
 interface MorphAngabe {
   name: string;
@@ -50,7 +50,7 @@ export class Netz {
   private readonly punkte: Float32Array;
   private readonly morphs = new Map<string, Morph>();
 
-  constructor(readonly teil: Teil, a: TeilAngabe, daten: ArrayBuffer) {
+  constructor(readonly teil: Koerperteil, a: TeilAngabe, daten: ArrayBuffer) {
     this.basis = new Float32Array(daten, a.position, a.punkte * 3);
     this.eckpunkt = new Uint16Array(daten, a.eckpunkt, a.ecken);
     this.grundnormalen = new Float32Array(daten, a.normale, a.ecken * 3);
@@ -96,18 +96,11 @@ export class Netz {
     return [amHals, Math.max(amHals, weich(0, 0.05, kiefer - y))];
   }
 
-  /** Merkt sich die jetzige Form als die des neuen KI-Bildes. Die letzte wird zur vorigen. */
-  merkeForm(): void {
-    const g = this.geometrie;
-    const kopiere = (von: string, nach: string) => {
-      const ziel = g.getAttribute(nach) as BufferAttribute;
-      ziel.array.set(g.getAttribute(von).array);
-      ziel.needsUpdate = true;
-    };
-    kopiere("kiPunkt0", "kiPunkt1");
-    kopiere("kiNormale0", "kiNormale1");
-    kopiere("position", "kiPunkt0");
-    kopiere("normal", "kiNormale0");
+  /** Namen der Morphziele, die mindestens eine dieser Ecken weiter als `weite` bewegen. */
+  bewegen(ecken: Iterable<number>, weite: number): string[] {
+    const punkte = new Set(Array.from(ecken, (e) => this.eckpunkt[e]));
+    return [...this.morphs].filter(([, m]) => m.punkte.some((p, i) =>
+      punkte.has(p) && m.skala * Math.hypot(m.deltas[3 * i], m.deltas[3 * i + 1], m.deltas[3 * i + 2]) > weite)).map(([name]) => name);
   }
 
   verforme(gewichte: Map<string, number>): void {
@@ -184,6 +177,21 @@ export class Netz {
   }
 }
 
-export function baueNetze(angaben: Record<Teil, TeilAngabe>, daten: ArrayBuffer): Record<Teil, Netz> {
-  return Object.fromEntries(TEILE.map((t) => [t, new Netz(t, angaben[t], daten)])) as Record<Teil, Netz>;
+/** Merkt sich die jetzige Form als die des neuen KI-Bildes. Die letzte wird zur vorigen. */
+export function merkeForm(g: BufferGeometry): void {
+  const kopiere = (von: string, nach: string) => {
+    const ziel = g.getAttribute(nach) as BufferAttribute;
+    ziel.array.set(g.getAttribute(von).array);
+    ziel.needsUpdate = true;
+  };
+  kopiere("kiPunkt0", "kiPunkt1");
+  kopiere("kiNormale0", "kiNormale1");
+  kopiere("position", "kiPunkt0");
+  kopiere("normal", "kiNormale0");
+}
+
+export type Netze = Record<Koerperteil, Netz>;
+
+export function baueNetze(angaben: Record<Koerperteil, TeilAngabe>, daten: ArrayBuffer): Netze {
+  return Object.fromEntries(KOERPER.map((t) => [t, new Netz(t, angaben[t], daten)])) as Netze;
 }

@@ -1,6 +1,6 @@
 # FaceMakerAI
 
-Nachfolger von [FaceMaker](https://github.com/valentin-schwind/facemaker): Gesichter mit 37 Reglern gestalten,
+Nachfolger von [FaceMaker](https://github.com/valentin-schwind/facemaker): Gesichter mit 39 Reglern gestalten,
 als 3D-Modell und als realistisches KI-Gesicht zu denselben Werten.
 
 - **3D-Modell:** läuft komplett im Browser und reagiert sofort. Form und Aussehen entsprechen dem alten FaceMaker.
@@ -47,6 +47,7 @@ Anmeldung gibt es nicht.
 |---|---|
 | `web/src/regler.ts` | alle Regler als Daten: Namen, Enden, Formen, Kamerablick |
 | `web/src/gesicht.ts` | Reglerwerte zu Morphgewichten und Texturebenen |
+| `web/src/frisur.ts` | offenes Haar: Strähnen nach Länge und Wellen |
 | `web/src/modelle.ts`, `shader.ts`, `szene.ts` | Verformung, Hautschattierung, Darstellung |
 | `web/src/ki.ts` | hält das KI-Gesicht auf dem Stand der Regler |
 | `server/bildmodell.py` | Rendering, Tiefenkarte und Kanten zu realistischem Bild |
@@ -70,8 +71,16 @@ nur schräg oder gar nicht zu sehen sind, behalten beim Drehen die Farben des 3D
 angeglichen und mit dessen Schatten. Die Kamera dreht sich höchstens 45 Grad zur Seite und 30 Grad nach oben und unten, dahinter wirken die
 Augen verzerrt.
 
+### Wie die Frisur entsteht
+
+`web/src/frisur.ts` lässt 3.600 schmale Strähnen aus der Kopfhaut wachsen, kämmt sie von einem Seitenscheitel weg und
+lässt sie über Kopf und Schultern fallen. Das Gesicht bleibt frei. Haarlänge und Wellen stehen auch im Text für das
+Bildmodell, die Haarfarbe gilt für Kopfhaut und Strähnen. Steht die Haarlänge ganz links, ist das Haar wie im alten
+FaceMaker zurückgekämmt, und Wellen haben keine Wirkung.
+
 ### Unterschiede zum alten FaceMaker
 
+- Haarlänge und Wellen sind neu. Links und Dateien von früher gelten weiter, das Haar ist dort zurückgekämmt.
 - Die Schattierung folgt der Verformung. Früher blieb sie bei jeder Form die des Durchschnittsgesichts.
 - Haarfarben gehen ohne durchscheinende Haut ineinander über.
 - Studie, Fragebogen und das Speichern von Nutzerdaten sind nicht enthalten.

@@ -2,8 +2,11 @@
 
 import { REGLER, zwischenStufen, type Werte } from "./regler";
 
-export type Teil = "face" | "lashes" | "eyes" | "shirt";
-export const TEILE: Teil[] = ["face", "lashes", "eyes", "shirt"];
+/** Teile mit fertigem Modell. Das offene Haar (`hair`) wird berechnet, siehe `frisur.ts`. */
+export type Koerperteil = "face" | "lashes" | "eyes" | "shirt";
+export type Teil = Koerperteil | "hair";
+export const KOERPER: Koerperteil[] = ["face", "lashes", "eyes", "shirt"];
+export const TEILE: Teil[] = [...KOERPER, "hair"];
 
 export interface Ebene {
   bild: string;
@@ -95,6 +98,8 @@ export function ebenen(teil: Teil, w: Werte): Ebene[] {
     normal("eye_details", 1 - w.faceStyle);
     normal("eye_black", 1);
     alle.push(...iris(w));
+  } else if (teil === "hair") {
+    alle.push(...ueberblendung("hair_", HAARE, w.hairColor));
   } else {
     normal("shirt_grey", 1);
   }
