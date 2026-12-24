@@ -29,3 +29,50 @@ und `sface.onnx` (Hugging Face: opencv/face_recognition_sface) im Arbeitsordner.
     python gen.py r g 0.4 0.8        # etwa 40 s pro Bild auf 4 CPU-Kernen
     python gen.py rt gt 0.4 1.3
     python landmarken.py g g.json && python identitaet.py g g.json
+
+## Alle 28 Formregler (24.12.2026)
+
+Vier verschiedene Gesichter (`gesichter.json`), jeder Regler auf 0 und 1, enger Ausschnitt. Das KI-Bild bekommt Tiefe (1.3)
+und Kanten des Renderings (1.0) als Vorgabe. "Übertragen" ist die Verschiebung der 478 Landmarken im KI-Bild, projiziert auf
+die im Rendering, Mittel über vier Gesichter. "Ähnlichkeit" ist der kleinste SFace-Wert zum eigenen Grundgesicht. Verschiedene
+Personen liegen bei 0.41 bis 0.65.
+
+| Regler | nur Tiefe | Tiefe und Kanten | Ähnlichkeit |
+|---|---|---|---|
+| noseLength | 115 % | 111 % | 0.72 |
+| jawLength | 108 % | 109 % | 0.90 |
+| eyeHeight | 97 % | 101 % | 0.70 |
+| faceStyle | 97 % | 99 % | 0.25 |
+| jawShape | 101 % | 96 % | 0.88 |
+| mouthOverlap | 41 % | 96 % | 0.93 |
+| noseShape | 98 % | 95 % | 0.91 |
+| faceGender | 94 % | 94 % | 0.81 |
+| eyeRotation | 49 % | 93 % | 0.84 |
+| eyeDistance | 50 % | 92 % | 0.53 |
+| mouthHeight | 69 % | 92 % | 0.71 |
+| mouthDepth | 91 % | 90 % | 0.95 |
+| noseWidth | 90 % | 89 % | 0.62 |
+| eyebrowsShape | 33 % | 86 % | 0.86 |
+| jawChin | 80 % | 84 % | 0.95 |
+| cheeksBone | 75 % | 84 % | 0.94 |
+| eyeSize | 57 % | 82 % | 0.77 |
+| foreheadHeight | 52 % | 78 % | 0.91 |
+| eyeShape | 80 % | 77 % | 0.87 |
+| eyeOpening | 61 % | 76 % | 0.95 |
+| noseCartilage | 83 % | 75 % | 0.95 |
+| lipRatio | 34 % | 65 % | 0.92 |
+| eyeDepth | 8 % | 65 % | 0.97 |
+| mouthVolume | 28 % | 63 % | 0.90 |
+| throatSize | 60 % | 56 % | 0.97 |
+| mouthWidth | 13 % | 40 % | 0.92 |
+| noseBridge | 50 % | 37 % | 0.93 |
+| earSize | 22 % | 25 % | 0.96 |
+
+earSize und throatSize lassen sich so nicht messen, weil dort keine Landmarken liegen; im Bild wirken sie. Die Kantenvorgabe
+lässt Falten und graue Haare aus dem Prompt schwächer werden (Gesicht P2).
+
+    export FACEMAKER=<altes Repo>
+    node render_alle.js renderings gesichter.json
+    python gen_alle.py gesichter.json renderings ki      # CPU mit bfloat16 (AMX) etwa 6 bis 9 s pro Bild, CUDA ungetestet
+    python messen_alle.py renderings ki messwerte.json
+    python uebersicht.py
