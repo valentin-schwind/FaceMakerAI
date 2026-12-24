@@ -9,10 +9,10 @@ import { BufferAttribute, BufferGeometry, Sphere, Vector3 } from "three";
 import type { Netz } from "./modelle";
 import { zwischenStufen, type Werte } from "./regler";
 
-const STRAEHNEN = 3600;
+const STRAEHNEN = 5000;
 const LEITEN = 170;
 /** Punkte je Strähne. Eine Locke braucht etwa sechs. */
-const PUNKTE = 48;
+const PUNKTE = 40;
 const SCHRITT = 0.05;
 const SCHRITTE = 64;
 const SCHEITEL = 0.1;
@@ -20,6 +20,9 @@ const SCHEITEL = 0.1;
 const MITTE = [0, 0.12, -0.38];
 const KARTE = { b: 48, h: 32 };
 const RUMPF = { x: 1.25, oben: -0.4, unten: -1.95, b: 40, h: 50 };
+
+/** Blick voraus nach unten: Abstand und welcher Teil des Wegs jetzt schon fällig ist. */
+const VORAUS = [[0.06, 0.5], [0.14, 0.3], [0.26, 0.18]];
 
 /** Zu den fünf Stufen des Reglers: längste Strähne und Höhe, auf der das Haar endet. */
 const LAENGEN = [0, 0.42, 1.5, 2.2, 3.2];
@@ -74,6 +77,8 @@ export class Frisur {
   private readonly wirksam: Set<string>;
   private readonly linien = new Float32Array(STRAEHNEN * PUNKTE * 3);
   private readonly bogen = new Float32Array(STRAEHNEN);
+  /** Fällt die Strähne vor (1) oder hinter (-1) der Schulter? */
+  private readonly schulter = new Int8Array(STRAEHNEN);
   private gelegt = "";
   private readonly kopf = new Float32Array(KARTE.b * KARTE.h);
   private readonly vorn = new Float32Array(RUMPF.b * RUMPF.h);
@@ -160,7 +165,17 @@ export class Frisur {
       summe.push(gesamt);
     }
     const orte: Vector3[] = [];
-    while (this.wurzeln.length < STRAEHNEN) {
+    // Von mehreren Vorschlägen gewinnt der mit dem größten Abstand zu allen bisherigen Wurzeln. Das verteilt sie gleichmäßig.
+    const raster = new Map<string, Vector3[]>();
+    const feld = (x: number) => Math.floor(x / 0.05);
+    const abstand = (p: Vector3) => {
+      let nah = 0.0025;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
+        for (const q of raster.get(`${feld(p.x) + i} ${feld(p.y) + j} ${feld(p.z) + k}`) ?? []) nah = Math.min(nah, q.distanceToSquared(p));
+      }
+      return nah;
+    };
+    const vorschlag = () => {
       const ziel = zufall() * gesamt;
       let [unten, oben] = [0, summe.length - 1];
       while (unten < oben) {
@@ -172,15 +187,28 @@ export class Frisur {
       let [a, b] = [zufall(), zufall()];
       if (a + b > 1) [a, b] = [1 - a, 1 - b];
       const anteile: [number, number, number] = [1 - a - b, a, b];
-      let [u, v] = [0, 1].map((k) => d.reduce((s, e, j) => s + uv.getComponent(e, k) * anteile[j], 0));
-      if (deckung(u, v) < 0.6) continue;
+      const [u, v] = [0, 1].map((k) => d.reduce((s, e, j) => s + uv.getComponent(e, k) * anteile[j], 0));
+      if (deckung(u, v) < 0.45) return null;
+      const p = new Vector3();
+      d.forEach((e, j) => p.addScaledVector(ecke(e), anteile[j]));
+      return { d, anteile, u, v, p };
+    };
+    while (this.wurzeln.length < STRAEHNEN) {
+      let bester: ReturnType<typeof vorschlag> = null;
+      let weiteste = -1;
+      for (let i = 0; i < 8; i++) {
+        const neu = vorschlag();
+        const weite = neu ? abstand(neu.p) : -1;
+        if (weite > weiteste) [bester, weiteste] = [neu, weite];
+      }
+      if (!bester) continue;
+      const { d, anteile, p } = bester;
+      let { u, v } = bester;
       // Am Haaransatz ist die Textur zur Haut hin ausgeblichen, die Farbe kommt deshalb von etwas weiter oben.
       for (let i = 0; i < 12 && deckung(u, v - 0.02) < 0.99; i++) {
         v += 0.01;
         u += 0.004 * Math.sign(u - 0.5);
       }
-      const p = new Vector3();
-      d.forEach((e, j) => p.addScaledVector(ecke(e), anteile[j]));
       // Jede Strähne schließt sich der nächsten Leitsträhne auf ihrer Seite des Scheitels an, so entstehen Partien.
       const seite = p.x < SCHEITEL ? -1 : 1;
       let leit = this.wurzeln.length;
@@ -193,6 +221,8 @@ export class Frisur {
         }
       }
       orte.push(p);
+      const platz = `${feld(p.x)} ${feld(p.y)} ${feld(p.z)}`;
+      raster.set(platz, [...(raster.get(platz) ?? []), p]);
       const z = [zufall(), zufall(), zufall(), zufall()] as Wurzel["z"];
       const eigene = zufall() * 2 * Math.PI;
       const phase = leit === this.wurzeln.length ? eigene : this.wurzeln[leit].phase + (zufall() - 0.5) * 1.1;
@@ -282,6 +312,45 @@ export class Frisur {
         }
       }
     }
+    // Leere Lücken füllen und etwas verbreitern, dann glätten, sonst zeichnen sich die Felder im Haar ab.
+    for (const [karte, zeichen] of [[this.vorn, 1], [this.hinten, -1]] as const) {
+      for (const glatt of [false, true]) {
+        const alt = karte.slice();
+        for (let t = 0; t < h; t++) for (let s = 0; s < b; s++) {
+          let [aussen, summe, zahl] = [-Infinity, 0, 0];
+          for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+            if (s + i < 0 || s + i >= b || t + j < 0 || t + j >= h || !alt[(t + j) * b + s + i]) continue;
+            const z = alt[(t + j) * b + s + i];
+            aussen = Math.max(aussen, z * zeichen);
+            summe += z;
+            zahl++;
+          }
+          if (zahl) karte[t * b + s] = glatt ? summe / zahl : aussen * zeichen;
+        }
+      }
+    }
+  }
+
+  /** So weit muss ein Punkt nach vorn (positiv) oder hinten, damit er mit `abstand` neben dem Rumpf liegt. */
+  private ausRumpf(x: number, y: number, z: number, vorn: boolean, abstand: number): number {
+    const { b, h } = RUMPF;
+    const s = klemme(((x / RUMPF.x + 1) / 2) * b - 0.5, 0, b - 1.001);
+    const t = ((RUMPF.oben - y) / (RUMPF.oben - RUMPF.unten)) * h - 0.5;
+    if (t < 0 || t >= h - 1) return 0;
+    const [s0, t0] = [Math.floor(s), Math.floor(t)];
+    const [fs, ft] = [s - s0, t - t0];
+    const karte = vorn ? this.vorn : this.hinten;
+    const i = t0 * b + s0;
+    let [summe, gewicht] = [0, 0];
+    // Felder ohne Rumpf zählen nicht mit.
+    const dazu = (wert: number, g: number) => { if (wert) [summe, gewicht] = [summe + wert * g, gewicht + g]; };
+    dazu(karte[i], (1 - fs) * (1 - ft));
+    dazu(karte[i + 1], fs * (1 - ft));
+    dazu(karte[i + b], (1 - fs) * ft);
+    dazu(karte[i + b + 1], fs * ft);
+    if (gewicht < 0.05) return 0;
+    const rand = summe / gewicht;
+    return vorn ? Math.max(0, rand + abstand - z) : Math.min(0, rand - abstand - z);
   }
 
   /** Mittellinien und Länge aller Strähnen, noch ohne Wellen. Beim Ziehen an den Wellen bleiben sie gleich. */
@@ -312,6 +381,7 @@ export class Frisur {
         const lage = 0.012 + 0.07 * (1 - 0.5 * weich(0.45, 0.65, p[1])) * fuelle * w.z[0];
         const vonHinten = weich(-0.5, -0.8, p[2]);
         const nacken = p[2] < -0.35;
+        let schulter = 0;
         // Vorn geht das Haar erst ein Stück nach hinten, sonst fiele es ins Gesicht.
         const r = [seite * (1 - 0.9 * vonHinten), 0.35 * oben - vonHinten, -0.5 - 0.5 * weich(-0.2, 0.05, p[2])];
         while (anzahl < SCHRITTE && gegangen < hoechstens && !(p[1] < unten && anzahl > 1)) {
@@ -327,7 +397,11 @@ export class Frisur {
             alt[k] = p[k];
             p[k] += (r[k] / l) * schritt;
           }
-          this.halteDraussen(p, alt, lage * weich(0, 0.2, gegangen + schritt), seite, w.z[2], nacken);
+          this.halteDraussen(p, alt, lage * weich(0, 0.2, gegangen + schritt), seite, w.z[2]);
+          if (p[1] < -0.3) {
+            schulter ||= p[2] > -0.6 && !(nacken && Math.abs(p[0]) < 0.36) ? 1 : -1;
+            this.weicheAus(p, schulter > 0, 0.02 + lage);
+          }
           for (let k = 0; k < 3; k++) r[k] = p[k] - alt[k];
           const echt = Math.sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]) || 1e-6;
           for (let k = 0; k < 3; k++) r[k] /= echt;
@@ -335,6 +409,7 @@ export class Frisur {
           anzahl++;
           weg.set(p, anzahl * 3);
         }
+        this.schulter[nr] = schulter;
       }
       bogen[nr] = gegangen;
       for (let i = 0; i < PUNKTE; i++) {
@@ -347,7 +422,7 @@ export class Frisur {
   }
 
   /** Schiebt einen Punkt aus Kopf, Rumpf und Gesicht heraus. */
-  private halteDraussen(p: number[], alt: number[], lage: number, seite: number, versatz: number, nacken: boolean): void {
+  private halteDraussen(p: number[], alt: number[], lage: number, seite: number, versatz: number): void {
     if (p[1] > -0.62) {
       const x = p[0] - MITTE[0];
       const y = p[1] - MITTE[1];
@@ -363,18 +438,16 @@ export class Frisur {
       const frei = (0.43 - 0.09 * weich(-0.05, -0.55, p[1]) - 0.12 * weich(-0.55, -0.95, p[1]) + 0.05 * versatz) * weich(0.42, 0.3, p[1]);
       if (p[0] * seite < frei) p[0] = seite * Math.min(frei, Math.abs(alt[0]) + 0.05);
     }
-    const { b, h } = RUMPF;
-    const s = Math.floor(((p[0] / RUMPF.x + 1) / 2) * b);
-    const t = Math.floor(((RUMPF.oben - p[1]) / (RUMPF.oben - RUMPF.unten)) * h);
-    if (s < 0 || s >= b || t < 0 || t >= h) return;
-    const [vorn, hinten] = [this.vorn[t * b + s], this.hinten[t * b + s]];
-    if (!vorn) return;
-    const abstand = 0.03 + lage;
-    if (p[2] < vorn + abstand && p[2] > hinten - abstand) {
-      const nachVorn = !(nacken && Math.abs(p[0]) < 0.36) && p[2] > (vorn + hinten) / 2 - 0.05;
-      const ziel = nachVorn ? vorn + abstand : hinten - abstand;
-      p[2] += klemme(ziel - p[2], -0.09, 0.09);
+  }
+
+  /** Lenkt eine Strähne schon oberhalb der Schulter nach vorn oder hinten, damit sie daran vorbeigleitet. */
+  private weicheAus(p: number[], vorn: boolean, abstand: number): void {
+    let weg = this.ausRumpf(p[0], p[1], p[2], vorn, abstand);
+    for (const [tiefer, anteil] of VORAUS) {
+      const spaeter = this.ausRumpf(p[0], p[1] - tiefer, p[2], vorn, abstand) * anteil;
+      if (Math.abs(spaeter) > Math.abs(weg)) weg = spaeter;
     }
+    p[2] += weg;
   }
 
   /** Macht aus den Mittellinien schmale Bänder, mit Partien, Wellen und Schattierung. */
@@ -390,9 +463,9 @@ export class Frisur {
     const locker = Float32Array.from({ length: PUNKTE }, (_, i) => buendel * weich(0.05, 0.9, i / (PUNKTE - 1)));
     const schmal = Float32Array.from({ length: PUNKTE }, (_, i) => {
       const t = i / (PUNKTE - 1);
-      return weich(-0.15, 0.12, t) * (1 - 0.85 * weich(0.6, 1, t));
+      return (0.45 + 0.55 * weich(0, 0.35, t)) * (1 - 0.85 * weich(0.6, 1, t));
     });
-    // Läuft beim Ziehen eines Reglers für 170.000 Punkte je Bild. Deshalb einzelne Zahlen statt Listen und Hilfsfunktionen.
+    // Läuft beim Ziehen eines Reglers für 200.000 Punkte je Bild. Deshalb einzelne Zahlen statt Listen und Hilfsfunktionen.
     for (let nr = 0; nr < STRAEHNEN; nr++) {
       const w = this.wurzeln[nr];
       const von = nr * PUNKTE * 3;
@@ -405,7 +478,7 @@ export class Frisur {
       }
       const wellig = ausschlag > 0 && s > 0;
       const hub = ausschlag * (0.7 + 0.5 * w.z[2]);
-      const dicke = s > 0 ? 0.0035 + 0.005 * w.z[3] : 0;
+      const dicke = s > 0 ? 0.0035 + 0.004 * w.z[3] : 0;
       // Tiefer liegende Strähnen bekommen weniger Licht.
       const licht = (0.78 + 0.22 * w.z[0]) * (0.9 + 0.2 * w.z[3]);
       for (let i = 0; i < PUNKTE; i++) {
@@ -473,6 +546,8 @@ export class Frisur {
           qy = rz * ax - rx * az;
           qz = rx * ay - ry * ax;
         }
+        // Partien und Wellen können eine Strähne wieder in die Schulter drücken.
+        if (y < -0.45 && this.schulter[nr]) z += this.ausRumpf(x, y, z, this.schulter[nr] > 0, 0.015 + 0.03 * w.z[0]);
         for (let j = 0; j < 2; j++) {
           const seite = 2 * j - 1;
           const breite = seite * dicke * schmal[i];

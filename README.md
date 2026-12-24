@@ -73,8 +73,8 @@ Augen verzerrt.
 
 ### Wie die Frisur entsteht
 
-`web/src/frisur.ts` lässt 3.600 schmale Strähnen aus der Kopfhaut wachsen, kämmt sie von einem Seitenscheitel weg und
-lässt sie über Kopf und Schultern fallen. Das Gesicht bleibt frei. Haarlänge und Wellen stehen auch im Text für das
+`web/src/frisur.ts` lässt 5.000 schmale Strähnen aus der Kopfhaut wachsen, kämmt sie von einem Seitenscheitel weg und
+lässt sie über Kopf und Schultern nach vorn oder hinten fallen. Das Gesicht bleibt frei. Haarlänge und Wellen stehen auch im Text für das
 Bildmodell, die Haarfarbe gilt für Kopfhaut und Strähnen. Steht die Haarlänge ganz links, ist das Haar wie im alten
 FaceMaker zurückgekämmt, und Wellen haben keine Wirkung.
 

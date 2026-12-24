@@ -111,7 +111,7 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
   vec4 ki = texture2D(portraet, ort);
   float w = smoothstep(0.5, 1.0, ki.a);
   #ifdef WIMPERN
-    return vec4(modell, w * kiFrei(tiefe, ort, p.w));
+    return vec4(modell, w);
   #else
     // Von vorn gilt das ganze Bild. Gedreht zählen nur Stellen, die es frontal zeigt: Seitlich ist es gedehnt, und am Hals
     // liegt darin der Schatten des Kinns.
@@ -243,7 +243,7 @@ void main() {
       ki = mix(kiSchicht(tKi[1], tKiTiefe[1], tKiTon[1], tKiFarbe[1], vKi1, vKiZugewandt.y, kiGeloest[1], modell, textur.rgb), ki, kiBlende);
     }
     #ifdef WIMPERN
-      bild.a *= 1.0 - ki.a * kiAnteil; // die Wimpern sind im KI-Porträt schon drauf
+      bild.rgb = mix(bild.rgb, bild.rgb * 0.6, kiAnteil); // im KI-Porträt sind Wimpern kaum zu sehen, deshalb liegen diese darüber
     #else
       bild.rgb = mix(bild.rgb, ki.rgb, kiAnteil);
     #endif

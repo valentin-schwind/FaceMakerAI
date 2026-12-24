@@ -136,6 +136,7 @@ async function starte(): Promise<void> {
     kiFlaeche.drawImage(bild, 0, 0);
     szene.faerbe(kiFlaeche, stand.werte, werte, FRONTAL);
     kiAuflage.drawImage(kiFlaeche.canvas, 0, 0);
+    szene.zeichneWimpern(kiFlaeche, stand.werte, FRONTAL);
     szene.stelleFrei(kiAuflage, stand.werte, FRONTAL);
     szene.projiziere(kiAuflage.canvas, { ...stand.werte, ...schminke(werte) });
     szene.zeigeProjektion(zeigtKi);

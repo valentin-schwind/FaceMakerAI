@@ -140,6 +140,29 @@ describe("Frisur", () => {
     }
   });
 
+  it("gleitet an den Schultern vorbei", () => {
+    // Je Feld von vorn gesehen: Haar liegt vor der Brust oder hinter dem Rücken, nicht dazwischen.
+    const feld = (x: number, y: number) => `${Math.round(x / 0.08)} ${Math.round(y / 0.08)}`;
+    for (const wellen of [0, 1]) {
+      const p = forme(1, wellen);
+      const rumpf = new Map<string, [number, number]>();
+      const s = netze.shirt.geometrie.getAttribute("position").array;
+      for (let i = 0; i < s.length; i += 3) {
+        const [vorn, hinten] = rumpf.get(feld(s[i], s[i + 1])) ?? [-9, 9];
+        rumpf.set(feld(s[i], s[i + 1]), [Math.max(vorn, s[i + 2]), Math.min(hinten, s[i + 2])]);
+      }
+      let [darin, alle] = [0, 0];
+      for (let i = 0; i < p.length; i += 3) {
+        const r = rumpf.get(feld(p[i], p[i + 1]));
+        if (!r) continue;
+        alle++;
+        if (p[i + 2] < r[0] - 0.06 && p[i + 2] > r[1] + 0.06) darin++;
+      }
+      expect(alle).toBeGreaterThan(1000);
+      expect(darin / alle, `Wellen ${wellen}`).toBeLessThan(0.01);
+    }
+  });
+
   it("hat gültige Punkte und kehrt in jede Form zurück", () => {
     const vorher = Float32Array.from(forme(0.6, 0.7));
     expect(vorher.every(Number.isFinite)).toBe(true);

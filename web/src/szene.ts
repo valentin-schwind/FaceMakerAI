@@ -462,6 +462,19 @@ export class Gesichtsszene {
     this.zeichne();
   }
 
+  /** Zeichnet die Wimpern des 3D-Modells auf ein KI-Porträt zum Sichern. Auf der Bühne liegen sie ohnehin darüber. */
+  zeichneWimpern(ziel: CanvasRenderingContext2D, form: Werte, blick: Blick): void {
+    const { width, height } = ziel.canvas;
+    this.mitWerten(form, () => {
+      const alte = TEILE.map((t) => this.meshes[t].material);
+      for (const t of TEILE) if (t !== "lashes") this.meshes[t].material = this.nurVerdecken;
+      this.renderer.setClearColor(0, 0);
+      this.rendere(width, height, blick, () => ziel.drawImage(this.renderer.domElement, 0, 0));
+      TEILE.forEach((t, i) => { this.meshes[t].material = alte[i]; });
+    });
+    this.zeichne();
+  }
+
   /**
    * Stellt ein fertiges KI-Porträt frei, damit es genau auf dem 3D-Gesicht der Bühne liegen kann. Zu den Rändern
    * hin blendet es aus, dort geht der Pullover in den des 3D-Modells über.
