@@ -47,6 +47,18 @@ function neueFlaeche(breite: number, hoehe: number): CanvasRenderingContext2D {
   return f.getContext("2d")!;
 }
 
+/** Setzt die Farben eines freigestellten Porträts am Umriss etwas nach außen fort, sonst bliebe dort ein heller Saum. */
+function mitRand(portraet: HTMLCanvasElement): HTMLCanvasElement {
+  const f = neueFlaeche(portraet.width, portraet.height);
+  f.drawImage(portraet, 0, 0);
+  f.globalCompositeOperation = "destination-over";
+  for (const weite of [3, 6]) for (let i = 0; i < 8; i++) {
+    const [x, y] = [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)].map((r) => (r * weite * portraet.width) / 512);
+    f.drawImage(portraet, x, y);
+  }
+  return f.canvas;
+}
+
 /**
  * Verwischt ein kleines Bild, nur aus den Punkten mit Gewicht. Wo keine in der Nähe sind, zählen weiter entfernte.
  * Mit Kommazahlen, denn auf einer Zeichenfläche bekämen fast durchsichtige Punkte falsche Farben.
@@ -274,7 +286,7 @@ export class Gesichtsszene {
         neu(farben, this.alsTextur(kopie.canvas));
       }
     });
-    neu(ki.tKi.value, this.alsTextur(portraet));
+    neu(ki.tKi.value, this.alsTextur(mitRand(portraet)));
     ki.kiBlende.value = 0;
     this.zeichneBald();
   }

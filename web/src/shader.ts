@@ -88,13 +88,12 @@ vec3 kiTon(sampler2D ton, vec2 ort, float feld) {
 vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alteFarbe, vec4 p, float zugewandt, vec3 modell, vec3 farbe) {
   vec2 ort = p.xy / p.w * 0.5 + 0.5;
   vec4 ki = texture2D(portraet, ort);
-  float w = kiFrei(tiefe, ort, p.w) * smoothstep(0.5, 1.0, ki.a);
+  float w = smoothstep(0.5, 1.0, ki.a);
   #ifdef DOUBLE_SIDED
-    return vec4(modell, w);
+    return vec4(modell, w * kiFrei(tiefe, ort, p.w));
   #else
     // Von vorn gilt das ganze Bild. Gedreht zählen nur Stellen, die es frontal zeigt: Seitlich ist es gedehnt, und am Hals
     // liegt darin der Schatten des Kinns.
-    w *= smoothstep(0.12, 0.42, zugewandt);
     float haar = 0.0;
     #ifdef HAUT
       haar = smoothstep(0.0, 0.3, texture2D(tHaarform, vUv).a);
@@ -106,7 +105,7 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
     #endif
     // Bei Haaren fällt die Dehnung kaum auf, dort darf mehr aus dem Bild bleiben.
     float frontal = smoothstep(mix(0.42, 0.2, haar), mix(0.88, 0.6, haar), zugewandt);
-    w *= mix(1.0, frontal * (1.0 - vKiZugewandt.z), kiSchraeg);
+    w *= mix(1.0, kiFrei(tiefe, ort, p.w) * frontal * (1.0 - vKiZugewandt.z), kiSchraeg);
     // Neue Farben von Haut, Haaren, Augen oder Schminke gleich auf das Porträt übertragen, bis ein neues kommt.
     vec3 vorher = texture2D(alteFarbe, vUv).rgb;
     vec3 heller = ki.rgb + (farbe - vorher) * min(modell / (farbe + 0.05), 1.2) * t;
@@ -197,9 +196,10 @@ void main() {
   float schatten = 1.0 - 0.07 * (1.0 - getShadowMask());
   vec4 bild = vec4(sqrt(farbe) * schatten, textur.a);
   if (kiAnteil > 0.0) {
-    vec4 ki = kiSchicht(tKi[0], tKiTiefe[0], tKiTon[0], tKiFarbe[0], vKi0, vKiZugewandt.x, bild.rgb, textur.rgb);
+    vec3 modell = sqrt(farbe); // ohne den harten Schlagschatten, im KI-Porträt ist keiner
+    vec4 ki = kiSchicht(tKi[0], tKiTiefe[0], tKiTon[0], tKiFarbe[0], vKi0, vKiZugewandt.x, modell, textur.rgb);
     if (kiBlende < 1.0) {
-      ki = mix(kiSchicht(tKi[1], tKiTiefe[1], tKiTon[1], tKiFarbe[1], vKi1, vKiZugewandt.y, bild.rgb, textur.rgb), ki, kiBlende);
+      ki = mix(kiSchicht(tKi[1], tKiTiefe[1], tKiTon[1], tKiFarbe[1], vKi1, vKiZugewandt.y, modell, textur.rgb), ki, kiBlende);
     }
     #ifdef DOUBLE_SIDED
       bild.a *= 1.0 - ki.a * kiAnteil; // die Wimpern sind im KI-Porträt schon drauf
