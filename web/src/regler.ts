@@ -139,7 +139,7 @@ export const REGLER: Regler[] = [
     ["eyes_bulgy", t("vorstehend", "bulgy")], ["eyes_cavernous", t("tiefliegend", "cavernous")], blick(2.5, 0, 7, -5)),
 
   {
-    art: "formfolge", gruppe: "eyebrows", name: "eyebrowsShape", titel: t("Augenbrauenform", "Eyebrows Shape"),
+    art: "formfolge", gruppe: "eyebrows", name: "eyebrowsShape", titel: t("Brauenform", "Eyebrows Shape"),
     stufen: [
       t("spitz", "pointed"), t("gerade", "straight"), t("normal", "normal"), t("rund", "round"),
       t("hakenförmig", "hooked"),
@@ -147,8 +147,8 @@ export const REGLER: Regler[] = [
     formen: ["eyebrows_pointed", "eyebrows_straight", null, "eyebrows_round", "eyebrows_hooked"],
     standard: 0.5, blick: BRAUEN,
   },
-  besonders("eyebrows", "eyebrowsColor", t("Augenbrauenfarbe", "Eyebrows Color"), HAARE, 0.5, BRAUEN, HAARVERLAUF),
-  besonders("eyebrows", "eyebrowsLine", t("Augenbrauenlinie", "Eyebrows Line"),
+  besonders("eyebrows", "eyebrowsColor", t("Brauenfarbe", "Eyebrows Color"), HAARE, 0.5, BRAUEN, HAARVERLAUF),
+  besonders("eyebrows", "eyebrowsLine", t("Brauenlinie", "Eyebrows Line"),
     [t("dünn", "thin"), t("dick", "thick")], 0.5, BRAUEN),
 
   zwei("nose", "noseLength", t("Nasenlänge", "Nose Length"),

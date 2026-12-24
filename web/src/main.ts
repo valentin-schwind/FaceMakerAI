@@ -145,6 +145,10 @@ async function starte(): Promise<void> {
     szene.stelleFrei(kiAuflage, stand.werte, stand.blick);
   };
 
+  const verbirgKopf = () => { // erst, wenn das KI-Gesicht ganz eingeblendet ist
+    if (getComputedStyle(kiAuflage.canvas).opacity === "1") szene.zeigeKopf(false);
+    else kopfuhr = window.setTimeout(verbirgKopf, 60);
+  };
   /** Das KI-Gesicht ist nur zu sehen, wenn es zu Reglern und Blick passt. Sonst steht dort das 3D-Modell. */
   const legeAuf = (blick: Readonly<Blick>) => {
     const passt = !!kiBild && kiZustand?.[0] === "aktuell"
@@ -155,7 +159,7 @@ async function starte(): Promise<void> {
     if (sichtbar !== kiAuflage.canvas.classList.contains("sichtbar")) {
       kiAuflage.canvas.classList.toggle("sichtbar", sichtbar);
       clearTimeout(kopfuhr);
-      if (sichtbar) kopfuhr = window.setTimeout(() => szene.zeigeKopf(false), 400); // erst nach dem Einblenden
+      if (sichtbar) verbirgKopf();
       else szene.zeigeKopf(true);
     }
     const weite = (grad: number) => Math.tan((grad * Math.PI) / 360);
