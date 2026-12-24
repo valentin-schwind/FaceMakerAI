@@ -1,0 +1,38 @@
+const http=require('http'),fs=require('fs'),path=require('path');const {chromium}=require('playwright');
+const root=path.resolve(process.env.FACEMAKER||'facemaker','web'),out=process.argv[4]||'r';fs.mkdirSync(out,{recursive:true});
+const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.jpg':'image/jpeg','.xml':'text/xml'};
+const srv=http.createServer((q,s)=>{const u=decodeURIComponent(q.url.split('?')[0]);if(u.endsWith('.php'))return s.end('A');
+ const f=path.join(root,path.normalize(u));fs.readFile(f,(e,d)=>{if(e){s.statusCode=404;return s.end()}s.setHeader('content-type',mime[path.extname(f)]||'application/octet-stream');s.end(d)})}).listen(8123);
+(async()=>{const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
+const p=await b.newPage({viewport:{width:768,height:768}});p.on('pageerror',e=>console.log('ERR',e.message));
+await p.goto('http://localhost:8123/faceMaker.html');
+await p.waitForFunction(()=>window.faceMorphingVerts&&faceMorphingVerts.face.length==63&&faceMorphingVerts.lashes.length==22&&faceMorphingVerts.eyes.length==11&&faceMorphingVerts.shirt.length==3,null,{timeout:100000});
+await p.waitForTimeout(3000);
+await p.evaluate(()=>{window.requestAnimationFrame=()=>0;document.querySelectorAll('body *').forEach(e=>{if(!e.closest('#container3D')&&!e.querySelector('#container3D'))e.style.display='none'});
+ renderer.setSize(768,768);camera.aspect=1;camera.fov=20;
+ window.setHair=k=>{for(let i=5;i<10;i++)faceMaps.face[i].opacity=(i==k)?1:0;for(let i=10;i<25;i++)faceMaps.face[i].opacity=(i==11+3*(k-5))?1:0};
+ window.shot=(f,s,v)=>{const w=faceMorphingWeights;const g=f.g;
+  for(let i=1;i<63;i++)w.face[i]=0;for(let i=1;i<22;i++)w.lashes[i]=0;for(let i=1;i<11;i++)w.eyes[i]=0;
+  w.face[1]=w.shirt[1]=w.lashes[21]=g;faceMaps.face[4].opacity=g;faceMaps.lashes[0].opacity=1-g;faceMaps.lashes[1].opacity=g;
+  for(const k in f.m)w.face[k]=f.m[k];setHair(f.h);
+  const pr={nose:.5,jaw:.5,skin:f.s};if(s)pr[s]=v;const bal=x=>(0.5-x)*2;
+  let n=bal(pr.nose);w.face[13]=Math.max(n,0);w.face[14]=Math.max(-n,0);
+  let j=bal(pr.jaw);w.face[32]=Math.max(j,0);w.face[31]=Math.max(-j,0);
+  let c=bal(pr.skin);faceMaps.face[1].opacity=Math.max(c,0);faceMaps.face[2].opacity=Math.max(-c,0);
+  computeMorphing('all');computeBlending('all');
+  camera.position.set(0,0,1000);camera.fov=WFOV;camera.updateProjectionMatrix();camera.lookAt(new THREE.Vector3(0,WY,0));camera.updateMatrixWorld();
+  renderer.setClearColor(0x9a9a9a,1);renderer.clear();composerBeckmann.render();renderer.clear();renderer.render(scene,camera);const img=renderer.domElement.toDataURL('image/png');
+  const n0=camera.near,f0=camera.far;scene.overrideMaterial=new THREE.ShaderMaterial({vertexShader:'varying float z;void main(){vec4 p=modelViewMatrix*vec4(position,1.);z=-p.z;gl_Position=projectionMatrix*p;}',fragmentShader:'varying float z;void main(){gl_FragColor=vec4(vec3(clamp((1100.-z)/135.,0.,1.)),1.);}'});renderer.setClearColor(0,1);renderer.clear();renderer.render(scene,camera);
+  const d=renderer.domElement.toDataURL('image/png');scene.overrideMaterial=null;camera.near=n0;camera.far=f0;camera.updateProjectionMatrix();
+  const m=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+  const V=faceMesh.face.geometry.vertices.map(q=>[q.x*100,q.y*100,q.z*100]);
+  return {img,d,V,m:Array.from(m.elements)}};
+});
+const [fov,y,test]=[+process.argv[2],+process.argv[3],process.argv[5]];
+await p.evaluate(([a,b])=>{window.WFOV=a;window.WY=b;window.NEAR=965;window.FAR=1100},[fov,y]);
+const F={A:{g:0,h:7,s:.5,m:{44:.0,23:.3}},B:{g:1,h:6,s:.5,m:{12:.4,57:.2,30:.3}},C:{g:.5,h:5,s:.4,m:{40:.5,59:.4,20:.3}}};
+const jobs=[];for(const f in F){jobs.push([f,null,.5]);for(const s of['nose','jaw','skin'])for(const v of[0,.25,.75,1])jobs.push([f,s,v])}
+const J=test?jobs.filter(j=>j[0]=='A'&&(j[1]==null||j[2]==1)):jobs;
+for(const [f,s,v] of J){const r=await p.evaluate(([f,s,v])=>shot(f,s,v),[F[f],s,v]);const n=`${out}/${f}_${s||'base'}_${v}`;
+ fs.writeFileSync(n+'.png',Buffer.from(r.img.split(',')[1],'base64'));fs.writeFileSync(n+'_d.png',Buffer.from(r.d.split(',')[1],'base64'));fs.writeFileSync(n+'.json',JSON.stringify({V:r.V,m:r.m}))}
+await b.close();srv.close()})();
