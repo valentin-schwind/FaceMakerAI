@@ -9,7 +9,7 @@ from PIL import Image
 
 import angleichen
 from app import baue_app
-from bildmodell import MITTE, STANDARD, STUFEN, anteil_extrem, beschreibungen
+from bildmodell import MITTE, STANDARD, STUFEN, anteil_extrem, beschreibungen, kantenbild
 
 
 class Attrappe:
@@ -138,6 +138,17 @@ def test_extreme_formen_binden_das_bildmodell_stufenlos():
     assert anteil_extrem({}) == anteil_extrem({"noseWidth": 0.7, "skinColor": 1}) == 0
     assert anteil_extrem({"noseWidth": 0}) == anteil_extrem({"noseWidth": 1, "mouthWidth": 0.6}) == 1
     assert 0 < anteil_extrem({"noseWidth": 0.8}) < anteil_extrem({"noseWidth": 0.9}) < 1
+
+
+def test_kanten_bleiben_am_kopfhaar_auch_bei_tiefen_falten():
+    streifen = np.full((200, 160), 120, np.uint8)
+    streifen[::16] = 240  # feine Linien überall
+    bild = Image.fromarray(streifen).convert("RGB")
+    haare = np.zeros((200, 160), np.float32)
+    haare[:, :80] = 1
+    jung, alt = (np.array(kantenbild(bild, None, haare, tief).convert("L")) > 0 for tief in (0, 1))
+    assert jung[10:70, 90:150].any() and not alt[10:70, 90:150].any()
+    assert (alt[10:70, 10:70] == jung[10:70, 10:70]).all() and not alt[120:190, 10:70].any()
 
 
 def test_freistellen_trennt_kopf_und_hintergrund():

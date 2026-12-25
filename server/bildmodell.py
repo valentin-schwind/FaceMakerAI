@@ -63,6 +63,8 @@ FALTEN = [
     "", "", "fine lines around the eyes", "wrinkled forehead, crow's feet", "aged wrinkled face, eye bags",
     "deeply wrinkled old face, sagging skin, eye bags", "very deeply wrinkled old face, sagging skin, age spots"]
 
+AUGENHOEHE = 0.42  # in der Vorlage, von oben gemessen
+
 # Regler für die Form des Gesichts. An ihren Enden liegen Gesichter, die das Modell sonst zum üblichen zurückzieht.
 FORMEN = [
     "eyeDistance", "eyeHeight", "eyeSize", "eyeOpening", "eyeRotation", "eyeDepth", "noseLength", "noseWidth", "noseBridge",
@@ -72,11 +74,12 @@ FORMEN = [
 
 @dataclass(frozen=True)
 class Einstellungen:
-    # Wie weit sich das Bild vom Startbild lösen darf, für ein junges und für ein ganz altes Gesicht: Bei zu viel Freiheit
-    # glättet das Modell Falten weg. In der Seite steckt schon das fertige Gesicht von vorn, deshalb genügt dort weniger.
-    staerke: tuple[float, float] = (0.75, 0.6)
+    # Wie weit sich das Bild vom Startbild lösen darf: bis 30, mit etwa 60 und mit 80 Jahren. Feine Falten glättet das Modell
+    # bei zu viel Freiheit weg, tiefe sähen bei zu wenig gemalt aus. In der Seite steckt schon das fertige Gesicht von vorn,
+    # deshalb genügt dort weniger.
+    staerke: tuple[float, float, float] = (0.75, 0.65, 0.70)
+    staerke_seite: tuple[float, float, float] = (0.5, 0.42, 0.45)
     staerke_extrem: float = 0.62  # höchstens so viel Freiheit bei einer Form ganz am Ende der Regler
-    staerke_seite: tuple[float, float] = (0.5, 0.38)
     staerke_flecken: float = 0.25  # wie frei Sommersprossen, Muttermale und Narbe in die Haut eingearbeitet werden
     nachtrag_flecken: float = 0.5
     schritte: int = 6
@@ -156,9 +159,24 @@ class Zeitplan(EulerAncestralDiscreteScheduler):
         self.timesteps = torch.from_numpy(zeiten.astype(np.float32)).to(device)
 
 
-def kantenbild(bild: Image.Image, ohne: np.ndarray | None = None) -> Image.Image:
-    """Die Linien des Renderings, außer dort, wo die Maske `ohne` deckt. Das Weichzeichnen hält Poren und Hautflecken heraus."""
-    kanten = cv2.Canny(cv2.GaussianBlur(np.array(bild.convert("L")), (0, 0), 1.6), 25, 60)
+def kantenbild(
+    bild: Image.Image, ohne: np.ndarray | None = None, haare: np.ndarray | None = None, tief: float = 0,
+) -> Image.Image:
+    """Die Linien des Renderings, außer dort, wo die Maske `ohne` deckt. Das Weichzeichnen hält Poren und Hautflecken heraus.
+
+    Tiefe Falten und graue Barthaare gäben harte Linien, das Gesicht sähe gemalt aus. Je größer `tief`, desto mehr davon
+    bleibt dem Modell überlassen. Das Haar auf dem Kopf behält seine Linien, sonst verschwindet es.
+    """
+    grau = np.array(bild.convert("L"))
+
+    def linien(tief: float) -> np.ndarray:
+        return cv2.Canny(cv2.GaussianBlur(grau, (0, 0), 1.6 + 0.8 * tief), 25 + 15 * tief, 60 + 40 * tief)
+
+    kanten = linien(tief)
+    if tief > 0 and haare is not None:
+        kopfhaar = haare > 0.5
+        kopfhaar[round(AUGENHOEHE * len(haare)):] = False
+        kanten[kopfhaar] = linien(0)[kopfhaar]
     if ohne is not None:
         kanten[cv2.dilate(ohne, np.ones((9, 9))) > 0.15] = 0
     return Image.fromarray(kanten).convert("RGB")
@@ -248,14 +266,14 @@ class Bildmodell:
         if punkte is not None:
             start, tiefe, linien = angleichen.ueblicher_mund([start, tiefe, linien], punkte)
         worte, ganzes = self._textvektor(werte)
-        # Falten glättet das Modell gern. Je älter das Gesicht, desto strenger gelten ihre Linien.
         alt = max(0.0, (werte.get("faceAge", STANDARDALTER) - STANDARDALTER) / (1 - STANDARDALTER))
+        tief = max(0.0, (alt - 0.6) / 0.4)
         extrem = anteil_extrem(werte)
 
         def zwischen(paar: tuple[float, float], anteil: float) -> float:
             return paar[0] + (paar[1] - paar[0]) * anteil
 
-        vorgaben = [tiefe, kantenbild(linien, offen)]
+        vorgaben = [tiefe, kantenbild(linien, offen, maske, tief)]
 
         def male(anfang: Image.Image, staerke: float, schritte: int) -> Image.Image:
             self.pipe.scheduler.beginn = staerke
@@ -268,13 +286,13 @@ class Bildmodell:
                 strength=1.0,  # den Anfang bestimmt der Zeitplan
                 num_inference_steps=schritte,
                 guidance_scale=1.0,
-                controlnet_conditioning_scale=[zwischen(e.tiefe, extrem), min(1.0, zwischen(e.kanten, extrem) + 0.25 * alt)],
+                controlnet_conditioning_scale=[zwischen(e.tiefe, extrem), min(1.0, zwischen(e.kanten, extrem) + 0.15 * min(alt / 0.6, 1 - tief))],
                 control_guidance_end=zwischen(e.steuerung_bis, extrem),
                 # Der Zufall kommt immer von der CPU, dann liefert jeder Rechner dasselbe Startrauschen.
                 generator=torch.Generator("cpu").manual_seed(e.seed if seed is None else seed),
             ).images[0]
 
-        staerke = zwischen(e.staerke_seite if seite else e.staerke, alt)
+        staerke = float(np.interp(alt, (0, 0.6, 1), e.staerke_seite if seite else e.staerke))
         staerke = min(staerke, zwischen((staerke, e.staerke_extrem), extrem))
         ki = male(start, staerke, e.schritte_seite if seite else e.schritte)
         if seite:
