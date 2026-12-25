@@ -382,7 +382,7 @@ export class Frisur {
         const unten = ende + 0.28 * laenge * (w.z[1] - 0.35) + 0.3 * laenge * weich(-0.35, 0.05, p[2]) * w.z[3]
           + 0.12 * laenge * (this.wurzeln[w.leit].z[0] - 0.5);
         const { seite } = w;
-        const flacher = (1 - 0.72 * weich(0.3, 0.6, p[1])) * fuelle * (1 - 0.7 * kurz * (1 - oben));
+        const flacher = (1 - 0.62 * weich(0.3, 0.6, p[1])) * fuelle * (1 - 0.7 * kurz * (1 - oben));
         const lage = 0.012 + flacher * (0.14 * volumen * w.z[0] + 0.16 * Math.max(0, volumen - 0.5));
         const vonHinten = weich(-0.5, -0.8, p[2]);
         const nacken = p[2] < -0.35;
