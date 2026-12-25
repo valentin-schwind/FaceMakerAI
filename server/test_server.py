@@ -201,8 +201,8 @@ def test_freistellen_laesst_graues_haar_am_kopf_ohne_loecher():
     haare[100:235, 100:350] = 1
     lose, anliegend = (np.array(angleichen.freistellen(bild, tiefe, haare, h)) for h in (None, haare))
     assert lose[170, 120, 3] < 60 and anliegend[170, 120, 3] == 255
-    pony = np.array(angleichen.freistellen(bild, tiefe, haare, pony_bis=0.4))
-    assert pony[170, 125, 3] == 255
+    pony = np.array(angleichen.freistellen(bild, tiefe, haare, dicht_bis=0.4))
+    assert pony[170, 128, 3] == 255
 
 
 def test_freistellen_laesst_den_grauen_pullover_ganz():

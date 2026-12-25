@@ -340,14 +340,14 @@ def korn(ki: Image.Image, wo: np.ndarray | None = None, staerke: float = 2.2) ->
 
 def freistellen(
     ki: Image.Image, tiefe: Image.Image, haare: np.ndarray | None = None, anliegend: np.ndarray | None = None,
-    stoff: np.ndarray | None = None, pony_bis: float = 0,
+    stoff: np.ndarray | None = None, dicht_bis: float = 0,
 ) -> Image.Image:
     """Trennt den Kopf vom einfarbigen Hintergrund, mit weichen Rändern für einzelne Haare.
 
     Die Tiefenkarte sagt ungefähr, wo der Kopf ist. Am Umriss entscheidet das Bild selbst: Jeder Punkt ist dort eine
     Mischung aus dem Hintergrund und der Farbe des Kopfs daneben. Weiter draußen darf nur neben `haare` etwas stehen.
     Wo sie `anliegend` sind, gibt es keine Lücken. Graues Haar hätte sonst Löcher, es sieht aus wie der Hintergrund. Ebenso der graue Pullover,
-    für ihn gilt `stoff`, und ein Pony, der bis zum Anteil `pony_bis` der Bildhöhe dicht auf der Stirn liegt.
+    für ihn gilt `stoff`, und bis zum Anteil `dicht_bis` der Bildhöhe Haar, das dicht am Kopf liegt.
     """
     bild = np.array(ki.convert("RGB")).astype(np.float32) / 255
     h, b = bild.shape[:2]
@@ -361,8 +361,6 @@ def freistellen(
     kern = innen.astype(np.float32)
     if haare is not None:  # das Haar im Bild ist oft schmaler als im 3D-Modell
         innen[(cv2.dilate(haare, scheibe(6)) > 0.3) & (cv2.erode(kopf, scheibe(80), borderValue=1) == 0)] = 0
-        dicht = round(pony_bis * h)
-        innen[:dicht] = np.maximum(innen[:dicht], cv2.erode(kopf, scheibe(20), borderValue=1)[:dicht])
         if anliegend is not None:
             innen[(kern > 0) & (anliegend > 0.3)] = 1
     if stoff is not None:
@@ -411,6 +409,10 @@ def freistellen(
         aussen = np.isin(teile, np.setdiff1d(np.unique(teile[frei]), 0)).astype(np.float32)
         aussen = cv2.GaussianBlur(cv2.dilate(cv2.morphologyEx(aussen, cv2.MORPH_CLOSE, scheibe(7)), scheibe(2)), (0, 0), 1.5)
         deckung = np.where(kopf > 0, np.maximum(deckung, 1 - aussen), deckung)
+    if dicht_bis:  # weiter unten hängt das Haar frei, dort muss der Punkt immer tiefer im Kopf liegen
+        rand = np.interp(np.arange(h) / h, (0.75 * dicht_bis, 1.1 * dicht_bis), (14, 90))[:, None] * b / 896
+        tief = cv2.distanceTransform(cv2.copyMakeBorder(kopf, 1, 1, 1, 1, cv2.BORDER_REPLICATE), cv2.DIST_L2, 5)[1:-1, 1:-1]
+        deckung = np.maximum(deckung, np.clip((tief - rand) / (12 * b / 896), 0, 1))
     deckung = np.where(innen > 0, 1, deckung * cv2.GaussianBlur(band.astype(np.float32), (0, 0), 3))
     rein = np.clip((bild - (1 - deckung[..., None]) * grund) / np.maximum(deckung, 0.2)[..., None], 0, 1)
     anteil = np.clip(deckung * 2, 0, 1)[..., None]  # wo kaum etwas ist, gilt die Farbe daneben

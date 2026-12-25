@@ -45,7 +45,7 @@ STUFEN = {
         "shoulder-length {wellen} {farbe} hair", "long loose {wellen} {farbe} hair"],
     "hairWaves": ["straight", "wavy", "voluminous tight curly"],
     # Krauses Haar steht ab, seine Länge heißt deshalb anders.
-    "hairCoils": ["", "short natural {farbe} afro hair, kinky coils", "{farbe} afro, dense kinky coily hair texture"],
+    "hairCoils": ["", "voluminous {farbe} hair in tight springy corkscrew curls", "{farbe} afro, dense kinky coily hair texture"],
     "eyeColor": ["black", "brown", "amber", "vivid green", "deep blue", "bright light blue", "light grey"],
     "beardLength": ["", "light {farbe} beard stubble", "short trimmed {farbe} {form}", "thick {farbe} {form}", "very long {farbe} {form}"],
     "beardShape": ["moustache", "goatee and moustache", "full beard"],
@@ -95,6 +95,7 @@ class Einstellungen:
     falten_weich: tuple[float, float] = (1.2, 0.5)
     text_aelter: float = 0.3
     text_bartlos: float = 0.6  # so stark hebt sich ein glatt rasierter Mann im Text von einem bärtigen ab
+    text_lockig: float = 0.7
     text_betont: tuple[float, float] = (0.5, 0.6)  # mit etwa 60 und mit 80 Jahren
     falten_tief: float = 2.2  # um so viel kräftiger zeigt das Startbild die Falten mit 80 Jahren
     nachtrag_flecken: float = 0.5
@@ -286,6 +287,8 @@ class Bildmodell:
         # Die Strähnen des Renderings sind dicker als Haare. Offenes Haar soll nur Farbe, Form und Verlauf von ihnen haben,
         # auch keine Kanten. Sonst malt das Modell sie Strich für Strich nach, und das Bild sieht gezeichnet aus.
         offen = maske if werte.get("hairLength", 0) > 0 else None
+        # Zwischen Wellen und Afro liegen enge Locken, das Modell malt sie sonst als lockere Wellen.
+        lockig = 1 - abs(2 * werte.get("hairCoils", 0) - 1) if offen is not None else 0.0
         gekaemmt = None
         if maske is not None and offen is None:
             gekaemmt = maske.copy()
@@ -298,7 +301,7 @@ class Bildmodell:
             hell = float(np.median(np.array(rendering.convert("L"))[weiches > 0.9]))
             # Wellen in schwarzem Haar sind so schwach, dass sie bei mehr ganz verschwänden.
             dunkle_wellen = float(np.interp(hell, (15, 30), (1, 0))) * min(1.0, 2 * max(werte.get("hairWaves", 0), werte.get("hairCoils", 0)))
-            start = verwische(rendering, weiches, 1.8 - 0.8 * dunkle_wellen)
+            start = verwische(rendering, weiches, min(1.8 - 0.8 * dunkle_wellen, 1.8 - 1.1 * lockig))
         tiefe = umriss if offen is None else verwische(umriss, cv2.dilate(offen, np.ones((15, 15))), 14)
         punkte = None if seite else self._landmarken(rendering)
         eigene = (tiefe, linien)  # mit dem eigenen Mund, der gilt für den Feinschliff
@@ -326,6 +329,9 @@ class Bildmodell:
             if alt > 0.6 and not seite:  # auf der Seite liegt schon das fertige Gesicht
                 haut = np.ones((start.height, start.width), np.float32) if maske is None else 1 - maske
                 start = angleichen.vertiefe(start, haut, zwischen((1.0, e.falten_tief), (alt - 0.6) / 0.4))
+        if lockig > 0:
+            glatt = self._textvektor({**werte, "faceAge": im_text, "hairCoils": 0, "hairWaves": 0})
+            worte, ganzes = (a + e.text_lockig * lockig * (a - g) for a, g in zip((worte, ganzes), glatt))
         extrem = anteil_extrem(werte)
 
         def vorgaben(tiefe: Image.Image, linien: Image.Image) -> list[Image.Image]:
@@ -399,7 +405,7 @@ class Bildmodell:
             ki = angleichen.stoff(ki, rendering, stoff)
         ki = angleichen.freistellen(
             ki, umriss, maske, gekaemmt, None if stoff is None else np.array(stoff).astype(np.float32) / 255,
-            0.95 * AUGENHOEHE if offen is not None and werte.get("hairBangs", 0) > 0.2 else 0)
+0.65 if lockig > 0.2 else 0.5 if offen is not None and werte.get("hairBangs", 0) > 0.2 else 0)
         if offen is not None and not seite:  # die Seiten richten sich schon nach dem Bild von vorn
             ki = angleichen.haarfarbe(ki, rendering, offen)
         # Das Gesicht von vorn, das auf der Seite schon liegt, hat sein Korn bereits.
