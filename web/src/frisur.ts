@@ -8,6 +8,7 @@
 import { BufferAttribute, BufferGeometry, Sphere, Vector3 } from "three";
 import type { Netz } from "./modelle";
 import { zwischenStufen, type Werte } from "./regler";
+import { zufallsfolge } from "./zufall";
 
 const STRAEHNEN = 5000;
 const LEITEN = 170;
@@ -27,16 +28,6 @@ const VORAUS = [[0.06, 0.5], [0.14, 0.3], [0.26, 0.18]];
 /** Zu den fünf Stufen des Reglers: längste Strähne und Höhe, auf der das Haar endet. */
 const LAENGEN = [0, 0.42, 1.5, 2.2, 3.2];
 const ENDEN = [0.3, -0.05, -0.5, -0.82, -1.35];
-
-/** Immer dieselbe Folge, damit jedes Gesicht bei jedem Besuch dasselbe Haar hat. */
-function zufallsfolge(keim: number): () => number {
-  return () => {
-    keim = (keim + 0x6d2b79f5) | 0;
-    let t = Math.imul(keim ^ (keim >>> 15), 1 | keim);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
-  };
-}
 
 /** Alle Reglerwerte der Frisur als Schlüssel. Ohne offenes Haar zählt nur, dass keines da ist. */
 export const frisurVon = (w: Werte): string =>
@@ -126,7 +117,7 @@ export class Frisur {
   /** Bringt das Haar in Form. Die Netze von Gesicht und Pullover müssen schon verformt sein. */
   forme(werte: Werte, gewichte: Map<string, number>): void {
     const laenge = werte.hairLength;
-    const wirkt = [...gewichte].filter(([n]) => this.wirksam.has(n));
+    const wirkt = [...gewichte].filter(([n]) => this.wirksam.has(n.split("|")[0]));
     const schluessel = JSON.stringify([frisurVon(werte), wirkt]);
     if (this.formen[0]?.schluessel === schluessel) return;
     const i = this.formen.findIndex((f) => f.schluessel === schluessel);

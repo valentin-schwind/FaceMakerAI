@@ -9,13 +9,13 @@ from PIL import Image
 
 import angleichen
 from app import baue_app
-from bildmodell import AUGEN, GESCHLECHT, HAARE, HAUT, LAENGEN, beschreibungen, zwischen
+from bildmodell import AUGEN, GESCHLECHT, HAARE, HAUT, LAENGEN, abschnitte, beschreibungen, zwischen
 
 
 class Attrappe:
     name = "Attrappe"
 
-    def erzeuge(self, bild, tiefe, werte, seed, haare, stoff):
+    def erzeuge(self, bild, tiefe, werte, seed, haare, stoff, linien):
         self.letzte = (bild.size, tiefe.size, werte, seed)
         return bild
 
@@ -53,7 +53,7 @@ def test_erzeugt_ein_bild_und_liefert_die_seite(aufbau):
 
 
 @pytest.mark.parametrize("aenderung", [
-    {"bild": "kein Bild"}, {"tiefe": als_text(1025)}, {"haare": "kein Bild"}, {"stoff": "kein Bild"}, {"werte": {"noseWidth": 2}}, {"seed": -1},
+    {"bild": "kein Bild"}, {"tiefe": als_text(1025)}, {"haare": "kein Bild"}, {"stoff": "kein Bild"}, {"linien": "kein Bild"}, {"werte": {"noseWidth": 2}}, {"seed": -1},
 ])
 def test_weist_unbrauchbares_ab(aufbau, aenderung):
     auftrag = {"bild": als_text(), "tiefe": als_text(), "werte": {}, "seed": 1} | aenderung
@@ -90,6 +90,23 @@ def test_beschreibungen_nennen_die_frisur():
     assert einzige(hairWaves=0.3) == einzige()  # ohne offenes Haar gibt es keine Wellen
     assert "long loose soft curly medium blonde hair" in einzige(hairLength=1, hairWaves=1)
     assert "chin-length soft straight ginger red hair" in einzige(hairLength=0.5, hairColor=0.75)
+
+
+def test_alter_steht_im_text():
+    alle = {j: beschreibungen({"faceGender": 0, "faceAge": (j - 20) / 60}) for j in (20, 50, 80)}
+    assert all(f"{j} years old" in p for j, liste in alle.items() for p, _ in liste)
+
+
+def test_merkmale_setzen_stufenlos_ein():
+    grund = {"faceGender": 1, "faceAge": 1 / 6, "hairGrey": 0, "beardDensity": 1, "beardShape": 0}
+    assert abschnitte({}) == abschnitte(grund) == []  # ohne Merkmal bleibt der Text wie bisher
+    assert abschnitte({"faceAge": 0}) == []  # unter 30 gibt es keine Falten
+    werte = {"faceAge": 1, "beardLength": 0.01, "beardShape": 0.3, "originAfrican": 0.4, "skinScar": 1}
+    (falten, _), (bart, barttexte), (narbe, _), (herkunft, _) = abschnitte(werte)
+    assert (falten, bart, narbe, herkunft) == pytest.approx((1, 0.04, 1, 0.4))
+    assert sum(a for _, a in barttexte) == pytest.approx(1)
+    (_, [(voll, _)]), = abschnitte({"faceGender": 1, "beardLength": 0.75})
+    assert "adult man" in voll and "thick full beard" in voll
 
 
 def test_haare_folgen_dem_rendering():
@@ -138,5 +155,5 @@ def test_im_profil_bleibt_der_mund_wie_er_ist():
         assert angleichen.frontal(punkte) == pytest.approx(wert)
     punkte[angleichen.NASE, 0] = 60
     bild = Image.new("RGB", (400, 500))
-    assert angleichen.ueblicher_mund(bild, bild, punkte) == (bild, bild)
+    assert angleichen.ueblicher_mund([bild, bild], punkte) == [bild, bild]
     assert angleichen.mund(bild, punkte, punkte) is bild

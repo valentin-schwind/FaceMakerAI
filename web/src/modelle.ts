@@ -1,7 +1,7 @@
 /** Lädt die umgewandelten FaceMaker-Modelle und verformt sie nach Gewichten. */
 
 import { BufferAttribute, BufferGeometry, Sphere, Vector3 } from "three";
-import { KOERPER, zielname, type Koerperteil } from "./gesicht";
+import { KOERPER, SEITE, zielname, type Koerperteil } from "./gesicht";
 
 interface MorphAngabe {
   name: string;
@@ -28,6 +28,9 @@ interface Morph {
   deltas: Int16Array;
   skala: number;
 }
+
+/** Größte Verbreiterung des Kopfes je Seite, wenn `gesicht_breit` ganz wirkt. */
+const BREITER = 0.03;
 
 /** Weicher Übergang von 0 bei `von` auf 1 bei `bis`. */
 function weich(von: number, bis: number, x: number): number {
@@ -67,6 +70,7 @@ export class Netz {
         skala: m.skala,
       });
     }
+    if (teil === "face") this.morphs.set("gesicht_breit", this.breiteres());
 
     const g = this.geometrie;
     g.setIndex(new BufferAttribute(index, 1));
@@ -96,6 +100,17 @@ export class Netz {
     return [amHals, Math.max(amHals, weich(0, 0.05, kiefer - y))];
   }
 
+  /** Die alten Modelle haben kein Ziel für die Gesichtsbreite. Es schiebt Schläfen, Wangenbeine, Kiefer und Ohren nach außen. */
+  private breiteres(): Morph {
+    const punkte = Uint16Array.from({ length: this.basis.length / 3 }, (_, i) => i);
+    const deltas = new Int16Array(this.basis.length);
+    for (const i of punkte) {
+      const [x, y] = this.basis.subarray(3 * i);
+      deltas[3 * i] = Math.round(32767 * Math.sign(x) * weich(0.2, 0.36, Math.abs(x)) * weich(-0.75, -0.45, y));
+    }
+    return { punkte, deltas, skala: BREITER / 32767 };
+  }
+
   /** Namen der Morphziele, die mindestens eine dieser Ecken weiter als `weite` bewegen. */
   bewegen(ecken: Iterable<number>, weite: number): string[] {
     const punkte = new Set(Array.from(ecken, (e) => this.eckpunkt[e]));
@@ -107,11 +122,13 @@ export class Netz {
     const p = this.punkte;
     p.set(this.basis);
     for (const [name, gewicht] of gewichte) {
-      const m = this.morphs.get(zielname(this.teil, name));
+      const [, ganz, seite] = SEITE.exec(name) ?? [];
+      const m = this.morphs.get(zielname(this.teil, ganz ?? name));
       if (!m) continue;
-      const s = m.skala * gewicht;
+      const richtung = seite === "links" ? -1 : 1;
       for (let i = 0; i < m.punkte.length; i++) {
         const o = m.punkte[i] * 3;
+        const s = m.skala * gewicht * (seite ? weich(-0.04, 0.04, richtung * this.basis[o]) : 1);
         p[o] += m.deltas[3 * i] * s;
         p[o + 1] += m.deltas[3 * i + 1] * s;
         p[o + 2] += m.deltas[3 * i + 2] * s;

@@ -83,6 +83,40 @@ export const HILFE: Record<Gruppe, { titel: Text; einleitung?: Text; regler: Rec
       hairWaves: t("macht offenes Haar glatt, wellig oder lockig.", "makes loose hair straight, wavy or curly."),
       hairStrands: t("legt das Haar fein und gleichmäßig oder bündelt es zu dicken Strähnen.", "spreads the hair finely and evenly or gathers it into thick strands."),
       hairVolume: t("bestimmt, wie weit das Haar vom Kopf absteht.", "sets how far the hair stands out from the head."),
+      hairGrey: t("lässt Haare, Bart und etwas schwächer auch die Brauen ergrauen.", "turns hair and beard grey, and the brows to a lesser degree."),
+    },
+  },
+  skin: {
+    titel: t("Alter und Haut", "Age and Skin"),
+    einleitung: t("Hautfarbe und Unebenheiten stehen unter „Allgemein“.", "Skin color and pores are under “General”."),
+    regler: {
+      faceAge: t("lässt das Gesicht von 20 bis 80 Jahre altern, mit Falten und hängenden Lidern. Graue Haare haben einen eigenen Regler.",
+        "ages the face from 20 to 80 years, with wrinkles and drooping lids. Grey hair has its own slider."),
+      faceAsymmetry: t("macht beide Gesichtshälften ungleich.", "makes the two halves of the face differ."),
+      skinFreckles: t("sitzen vor allem auf Nase und Wangen.", "sit mostly on the nose and cheeks."),
+      skinMoles: t("sind einzelne dunkle Punkte im Gesicht.", "are single dark spots on the face."),
+      skinScar: t("zieht sich über eine Wange.", "runs across one cheek."),
+    },
+  },
+  beard: {
+    titel: t("Der Bart", "The Beard"),
+    einleitung: t("Form und Dichte wirken erst, wenn die Bartlänge nicht ganz links steht. Die Farbe kommt von den Haaren.",
+      "Shape and density only take effect once the beard length is not at the far left. The color comes from the hair."),
+    regler: {
+      beardShape: t("reicht vom Schnurrbart über den Kinnbart bis zum Vollbart.", "goes from a moustache through a goatee to a full beard."),
+      beardLength: t("reicht von glatt rasiert über Stoppeln bis lang.", "goes from clean-shaven through stubble to long."),
+      beardDensity: t("bestimmt, wie viele Haare wachsen.", "sets how many hairs grow."),
+    },
+  },
+  origin: {
+    titel: t("Die Herkunft", "The Origin"),
+    einleitung: t(
+      "Ganz links ist es das europäische Durchschnittsgesicht des alten FaceMaker. Die Regler ändern nur Gesichtszüge und lassen sich mischen, die Hautfarbe bleibt, wie sie eingestellt ist. Es sind mittlere Unterschiede, innerhalb jeder Gruppe sehen Menschen sehr verschieden aus.",
+      "At the far left it is the average European face of the old FaceMaker. The sliders only change facial features and can be mixed, the skin color stays as set. They show average differences, people within each group look very different from one another."),
+    regler: {
+      originAfrican: t("folgt gemessenen Mittelwerten von Nase, Mund und Kiefer.", "follows measured averages of nose, mouth and jaw."),
+      originEastAsian: t("folgt gemessenen Mittelwerten der Gesichts- und Nasenbreite.", "follows measured averages of face and nose width."),
+      originSouthAsian: t("ist geschätzt, vergleichbare Messwerte fehlen noch.", "is an estimate, comparable measurements are still missing."),
     },
   },
   makeUp: {

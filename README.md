@@ -1,6 +1,6 @@
 # FaceMakerAI
 
-Nachfolger von [FaceMaker](https://github.com/valentin-schwind/facemaker): Gesichter mit 41 Reglern gestalten,
+Nachfolger von [FaceMaker](https://github.com/valentin-schwind/facemaker): Gesichter mit 53 Reglern gestalten,
 als 3D-Modell und als realistisches KI-Gesicht zu denselben Werten.
 
 - **3D-Modell:** läuft komplett im Browser und reagiert sofort. Form und Aussehen entsprechen dem alten FaceMaker.
@@ -48,11 +48,13 @@ Anmeldung gibt es nicht.
 | `web/src/regler.ts` | alle Regler als Daten: Namen, Enden, Formen, Kamerablick |
 | `web/src/gesicht.ts` | Reglerwerte zu Morphgewichten und Texturebenen |
 | `web/src/frisur.ts` | offenes Haar: Strähnen nach Länge und Wellen |
+| `web/src/bart.ts` | Barthaare nach Länge, Form und Dichte |
 | `web/src/modelle.ts`, `shader.ts`, `szene.ts` | Verformung, Hautschattierung, Darstellung |
 | `web/src/ki.ts` | hält das KI-Gesicht auf dem Stand der Regler |
 | `server/bildmodell.py` | Rendering, Tiefenkarte und Kanten zu realistischem Bild |
 | `server/angleichen.py` | rückt den Mund auf seinen Platz und begrenzt die Helligkeit der Haare |
 | `tools/assets_konvertieren.py` | erzeugt `web/public/assets` aus dem alten Repo |
+| `tools/haut_ebenen.py` | erzeugt die Texturen für Falten, Sommersprossen, Muttermale, Narbe, Bart und graues Haar |
 
 ### Wie das KI-Gesicht entsteht
 
@@ -78,9 +80,32 @@ lässt sie über Kopf und Schultern nach vorn oder hinten fallen. Das Gesicht bl
 Bildmodell, Strähnen (Bündelung) und Volumen wirken über die Form, die Haarfarbe gilt für Kopfhaut und Strähnen. Steht die Haarlänge ganz links, ist das Haar wie im alten
 FaceMaker zurückgekämmt, und Wellen, Strähnen und Volumen haben keine Wirkung.
 
+### Alter, Haut, Bart und Herkunft
+
+Der Text allein bewirkt beim Bildmodell wenig, deshalb zeigt schon das 3D-Modell alle Merkmale. Falten sind eine
+Texturebene je Geschlecht, gewonnen aus zwei Bildern des Bildmodells (`tools/vorlagen`), dazu hängen Lider und
+Mundwinkel und die Lippen werden dünner. Der Bart besteht aus 16.000 einzelnen Haaren. Für die Kanten bekommt der Server ein zweites Rendering ohne
+Sommersprossen, Stoppeln und Falten, sonst würden daraus harte Striche. Jedes Merkmal hat einen eigenen Textabschnitt,
+der stufenlos einsetzt (`abschnitte` in `server/bildmodell.py`).
+
+Die Regler für die Herkunft ändern nur Gesichtszüge, nie die Hautfarbe. Null ist das europäische Durchschnittsgesicht der
+alten Modelle.
+
+- **Afrikanisch, Ostasiatisch:** Am rechten Ende entsprechen Breite von Nase, Mund, Gesicht und Kiefer, Gesichtslänge,
+  Augenabstand und Nasentiefe den mittleren Unterschieden aus Zhuang u. a. (2010), *Facial Anthropometric Differences among
+  Gender, Ethnicity, and Age Groups*, Annals of Occupational Hygiene 54(4), 391–402, mit 3.997 Berufstätigen in den USA.
+  „Ostasiatisch“ beruht auf deren Gruppe „Other“, die überwiegend, aber nicht nur asiatisch ist. Lippenvolumen und
+  Augenform sind geschätzt.
+- **Südasiatisch:** ganz geschätzt, vergleichbare Mittelwerte fehlen.
+
+Es sind Mittelwerte, innerhalb jeder Gruppe unterscheiden sich Gesichter stark. Dazu kommen die Vorstellungen, die das
+Bildmodell selbst mitbringt. Vor einer Studie sollten die Regler deshalb an echten Gesichtern geprüft werden.
+
 ### Unterschiede zum alten FaceMaker
 
 - Das Fenster „Haare“ mit Haarlänge, Wellen, Strähnen und Volumen ist neu. Links und Dateien von früher gelten weiter, das Haar ist dort zurückgekämmt.
+- Neu sind auch die Fenster „Alter und Haut“, „Bart“ und „Herkunft“ sowie der Regler „Graue Haare“. Das Alter beginnt bei 20 Jahren,
+  30 Jahre entspricht dem bisherigen Gesicht. Gruppen lassen sich am Titel auf- und zuklappen.
 - Die Schattierung folgt der Verformung. Früher blieb sie bei jeder Form die des Durchschnittsgesichts.
 - Haarfarben gehen ohne durchscheinende Haut ineinander über.
 - Studie, Fragebogen und das Speichern von Nutzerdaten sind nicht enthalten.
@@ -89,5 +114,5 @@ Die Reglerwerte heißen wie im alten Datensatz und haben denselben Bereich von 0
 
 ## Herkunft
 
-Modelle und Texturen stammen aus dem alten FaceMaker (GPL v2). Die Schrift Figtree steht unter der SIL Open
+Modelle und Texturen stammen aus dem alten FaceMaker (GPL v2), die neuen Hautebenen aus `tools/haut_ebenen.py`. Die Schrift Figtree steht unter der SIL Open
 Font License, das Bildmodell unter der CreativeML OpenRAIL-M.

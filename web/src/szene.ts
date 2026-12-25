@@ -5,7 +5,8 @@ import {
   DataTexture, DataUtils, DepthTexture, HalfFloatType, LinearFilter, Matrix4, RGBAFormat, Texture, NearestFilter, Raycaster, Scene, WebGLRenderTarget, ShaderMaterial, UniformsLib, UniformsUtils, Vector2, Vector3, WebGLRenderer, PCFShadowMap,
   SRGBColorSpace, Group, MeshStandardMaterial,
 } from "three";
-import { HAARFORM, KOERPER, TEILE, TEXTUREN, ebenen, gewichte, iris, makeup, ohneMakeup, type Ebene, type Teil } from "./gesicht";
+import { Bart, bartVon, waechst } from "./bart";
+import { HAARFORM, KOERPER, TEILE, TEXTUREN, ebenen, gewichte, iris, istHaar, ohneFeines, makeup, ohneMakeup, type Ebene, type Teil } from "./gesicht";
 import { Frisur, frisurVon } from "./frisur";
 import { baueNetze, merkeForm, type Netze } from "./modelle";
 import { REGLER, type Blick, type Gruppe, type Werte } from "./regler";
@@ -26,19 +27,22 @@ const FORMAT = 4 / 5;
 const ABSTAND = 1000;
 const GROESSE = 100;
 const RAD = Math.PI / 180;
+const begrenztAuf = (i: number, anzahl: number) => Math.max(0, Math.min(anzahl - 1, i));
 const NAH = 10;
 const FERN = 3000;
 /** Größe der Karte, die das 3D-Modell in Farbton und Schatten an das KI-Porträt angleicht. */
 const TON = { b: 64, h: 80 };
-const FLAECHE: Record<Teil, number> = { face: 1000, lashes: 1000, eyes: 512, shirt: 1000, hair: 1000 };
+const FLAECHE: Record<Teil, number> = { face: 1000, lashes: 1000, eyes: 512, shirt: 1000, hair: 1000, beard: 1000 };
 
+const HAARMATERIAL = { defines: { HAAR: "", SPIEGELUNG: "0.0", SCHAERFE: "1.0" } };
 /** Materialwerte des alten FaceMaker, siehe shader.ts. */
 const MATERIAL: Record<Teil, { defines: Record<string, string>; relief?: string }> = {
   face: { defines: { HAUT: "", RELIEF: "0.5" } },
   eyes: { defines: { SPIEGELUNG: "0.0068", SCHAERFE: "1900.0", RELIEF: "0.05", ABDUNKELN: "0.9" }, relief: "eye_grey" },
   lashes: { defines: { WIMPERN: "", SPIEGELUNG: "0.0044", SCHAERFE: "30.0" } },
   shirt: { defines: { SPIEGELUNG: "0.0044", SCHAERFE: "25.0", METALL: "", RELIEF: "0.3" } },
-  hair: { defines: { HAAR: "", SPIEGELUNG: "0.0", SCHAERFE: "1.0" } },
+  hair: HAARMATERIAL,
+  beard: HAARMATERIAL,
 };
 
 function neueFlaeche(breite: number, hoehe: number): CanvasRenderingContext2D {
@@ -87,6 +91,9 @@ function verwische(bild: Uint8ClampedArray, gewicht: (punkt: number) => number, 
   return summe;
 }
 
+/** Haar- und Barttracht als Schlüssel. Ändert sie sich, gelten die Haare im letzten KI-Porträt nicht mehr. */
+const trachtVon = (w: Werte) => `${frisurVon(w)}|${bartVon(w)}`;
+
 /** Um wie viel Grad schaut die Kamera an der des KI-Porträts vorbei? */
 const schraeg = (b: Blick) => Math.hypot(b.drehung, b.neigung);
 
@@ -113,6 +120,10 @@ export class Gesichtsszene {
   private readonly nurWeiss = new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide });
   private readonly nurSchwarz = new MeshBasicMaterial({ color: 0, side: DoubleSide });
   private readonly frisur: Frisur;
+  private readonly bart: Bart;
+  private readonly bartflaeche: CanvasRenderingContext2D;
+  private bartbild = "";
+  private bartpunkte = new Uint8ClampedArray();
   /** Wie viel Haar die Kopfhaut an einer Texturstelle trägt, von 0 bis 1. */
   private haardeckung: (u: number, v: number) => number = () => 0;
   /** Das KI-Porträt als Haut des 3D-Modells, siehe projiziere(). Listen: erst das neue, dann das vorige. */
@@ -131,7 +142,7 @@ export class Gesichtsszene {
   /** Die Farben des 3D-Modells zum jeweiligen Porträt, je Teil. */
   private readonly kiFarben = Object.fromEntries(TEILE.map((t) => [t, { value: [null, null] }])) as
     Record<Teil, { value: (Texture | null)[] }>;
-  /** Haarlänge und Wellen im neuen und im vorigen Porträt. */
+  /** Frisur und Bart im neuen und im vorigen Porträt. */
   private kiFrisur = ["", ""];
   private readonly kiEbenen: Partial<Record<Teil, string>> = {};
   private readonly nurHals = { value: false };
@@ -167,6 +178,9 @@ export class Gesichtsszene {
     const haarform = this.baueHaarform();
     this.ki.tHaarform.value = this.alsTextur(haarform);
     this.frisur = this.baueFrisur(haarform);
+    const wuchs = this.bilder.get("bartform")!;
+    this.bartflaeche = neueFlaeche(wuchs.width, wuchs.height);
+    this.bart = new Bart(this.netze.face, this.netze.shirt, this.liesBartform(), this.haardeckung);
     for (const teil of TEILE) this.baueTeil(teil);
     this.setzeLicht("rechts");
   }
@@ -195,13 +209,15 @@ export class Gesichtsszene {
     this.zeichneBald();
   }
 
-  private wendeAn(werte: Werte): void {
+  private wendeAn(werte: Werte, form = werte): void {
     this.werte = werte;
-    const g = gewichte(werte);
+    const g = gewichte(form);
     for (const teil of KOERPER) this.netze[teil].verforme(g);
     this.frisur.forme(werte, g);
+    this.bart.forme(werte, g);
     this.meshes.hair.visible = werte.hairLength > 0;
-    this.ki.kiGeloest.value = this.kiFrisur.map((f) => Number(f !== frisurVon(werte)));
+    this.meshes.beard.visible = werte.beardLength > 0;
+    this.ki.kiGeloest.value = this.kiFrisur.map((f) => Number(f !== trachtVon(werte)));
     for (const teil of TEILE) this.bemale(teil, werte);
   }
 
@@ -296,8 +312,8 @@ export class Gesichtsszene {
         neu(farben, this.alsTextur(kopie.canvas));
       }
     });
-    this.kiFrisur = [frisurVon(form), this.kiFrisur[0] || frisurVon(form)];
-    ki.kiGeloest.value = this.kiFrisur.map((f) => Number(f !== frisurVon(this.werte ?? form)));
+    this.kiFrisur = [trachtVon(form), this.kiFrisur[0] || trachtVon(form)];
+    ki.kiGeloest.value = this.kiFrisur.map((f) => Number(f !== trachtVon(this.werte ?? form)));
     neu(ki.tKi.value, this.alsTextur(mitRand(portraet)));
     ki.kiBlende.value = 0;
     this.zeichneBald();
@@ -391,7 +407,12 @@ export class Gesichtsszene {
 
   /** Vorlage für das Bildmodell: ungeschminkt, denn das Make-up kommt erst danach darüber. */
   vorlage(breite: number, werte: Werte, blick: Blick, hintergrund: number) {
+    const glatt = ohneFeines(werte);
+    const fein = Object.keys(werte).some((n) => glatt[n] !== werte[n]);
+    // Die Form gealterter Gesichter gehört auch in die Kanten, nur die Falten nicht.
+    const linien = fein ? this.mitWerten(ohneMakeup(glatt), () => this.aufnahme(breite, blick, hintergrund, false).bild, werte) : undefined;
     return this.mitWerten(ohneMakeup(werte), () => ({
+      linien,
       haare: this.haarmaske(breite, blick),
       stoff: this.stoffmaske(breite, blick),
       ...this.aufnahme(breite, blick, hintergrund, true),
@@ -438,7 +459,7 @@ export class Gesichtsszene {
     bemale(f, f.canvas.width);
     this.farbtextur.needsUpdate = true;
     const alte = TEILE.map((t) => this.meshes[t].material);
-    for (const t of TEILE) this.meshes[t].material = t === teil ? this.nurFarbe : t === "hair" ? haar : rest;
+    for (const t of TEILE) this.meshes[t].material = t === teil ? this.nurFarbe : istHaar(t) ? haar : rest;
     this.meshes.lashes.visible = false;
     this.rendere(breite, hoehe, blick, danach);
     this.meshes.lashes.visible = true;
@@ -525,11 +546,11 @@ export class Gesichtsszene {
     this.zeichne();
   }
 
-  /** Führt etwas mit anderen Werten aus und stellt danach den sichtbaren Stand wieder her. */
-  private mitWerten<T>(werte: Werte, tu: () => T): T {
+  /** Führt etwas mit anderen Werten aus, auf Wunsch mit der Kopfform von `form`, und stellt danach den sichtbaren Stand wieder her. */
+  private mitWerten<T>(werte: Werte, tu: () => T, form = werte): T {
     const vorher = this.werte;
-    if (JSON.stringify(vorher) === JSON.stringify(werte)) return tu();
-    this.wendeAn(werte);
+    if (form === werte && JSON.stringify(vorher) === JSON.stringify(werte)) return tu();
+    this.wendeAn(werte, form);
     try {
       return tu();
     } finally {
@@ -568,6 +589,7 @@ export class Gesichtsszene {
     if (!treffer?.face) return null;
     if (treffer.object === this.meshes.eyes || treffer.object === this.meshes.lashes) return "eyes";
     if (treffer.object === this.meshes.hair) return "hair";
+    if (treffer.object === this.meshes.beard) return "beard";
     if (treffer.object !== this.meshes.face) return "general";
     if (treffer.uv && this.haardeckung(treffer.uv.x, treffer.uv.y) > 0.5) return "hair";
     const gruppen = new Map<string, Gruppe>();
@@ -594,7 +616,7 @@ export class Gesichtsszene {
       geometrie.normalizeNormals();
       const mesh = new Mesh(geometrie, new MeshStandardMaterial({
         map: textur, metalness: 0, roughness: teil === "eyes" ? 0.1 : teil === "shirt" ? 1 : 0.55,
-        transparent: durchsichtig, side: durchsichtig || teil === "hair" ? DoubleSide : FrontSide,
+        transparent: durchsichtig, side: durchsichtig || istHaar(teil) ? DoubleSide : FrontSide,
       }));
       mesh.name = teil;
       gruppe.add(mesh);
@@ -624,7 +646,7 @@ export class Gesichtsszene {
       defines: { ...m.defines, KI_NAH: NAH.toFixed(1), KI_FERN: FERN.toFixed(1) },
       lights: true,
       transparent: durchsichtig,
-      side: durchsichtig || teil === "hair" ? DoubleSide : FrontSide,
+      side: durchsichtig || istHaar(teil) ? DoubleSide : FrontSide,
       uniforms: UniformsUtils.clone(UniformsLib.lights),
     });
     material.uniforms.tFarbe = { value: this.texturen[teil] };
@@ -636,7 +658,7 @@ export class Gesichtsszene {
     material.uniforms.hauptlicht = this.hauptlicht;
     material.uniforms.punktlicht = this.punktlicht;
 
-    const mesh = new Mesh(teil === "hair" ? this.frisur.geometrie : this.netze[teil].geometrie, material);
+    const mesh = new Mesh(teil === "hair" ? this.frisur.geometrie : teil === "beard" ? this.bart.geometrie : this.netze[teil].geometrie, material);
     mesh.scale.setScalar(GROESSE);
     mesh.castShadow = !durchsichtig;
     mesh.receiveShadow = true;
@@ -659,6 +681,34 @@ export class Gesichtsszene {
     return new Frisur(this.netze.face, this.netze.shirt, this.haardeckung);
   }
 
+  /** Wie dicht der Bart an einer Texturstelle wächst und ab welcher Bartform, beides von 0 bis 1. */
+  private liesBartform(): (u: number, v: number) => [number, number] {
+    const f = neueFlaeche(this.bartflaeche.canvas.width, this.bartflaeche.canvas.height);
+    f.drawImage(this.bilder.get("bartform")!, 0, 0);
+    const { data, width: b, height: h } = f.getImageData(0, 0, f.canvas.width, f.canvas.height);
+    this.bartpunkte = data;
+    return (u, v) => {
+      const i = 4 * (begrenztAuf(Math.floor((1 - v) * h), h) * b + begrenztAuf(Math.floor(u * b), b));
+      return [data[i] / 255, data[i + 1] / 255];
+    };
+  }
+  /** Der Schatten der Bartwurzeln in einer Form und Farbe. */
+  private maleBart(bart: { farbe: string; form: number }): HTMLCanvasElement {
+    const f = this.bartflaeche;
+    const { width: b, height: h } = f.canvas;
+    const schluessel = JSON.stringify(bart);
+    if (this.bartbild === schluessel) return f.canvas;
+    this.bartbild = schluessel;
+    const bild = f.createImageData(b, h);
+    const p = this.bartpunkte;
+    for (let i = 0; i < p.length; i += 4) bild.data[i + 3] = p[i] * waechst(bart.form, p[i + 1] / 255);
+    f.putImageData(bild, 0, 0);
+    f.globalCompositeOperation = "source-in";
+    f.fillStyle = bart.farbe;
+    f.fillRect(0, 0, b, h);
+    return f.canvas;
+  }
+
   private alsTextur(flaeche: HTMLCanvasElement): CanvasTexture<HTMLCanvasElement> {
     const t = new CanvasTexture(flaeche);
     t.colorSpace = NoColorSpace;
@@ -679,7 +729,7 @@ export class Gesichtsszene {
   /** Zeichnet Texturebenen übereinander, auf Wunsch auf eine feste Größe gebracht. */
   private male(f: CanvasRenderingContext2D, liste: Ebene[], kante?: number): void {
     for (const e of liste) {
-      const bild = this.bilder.get(e.bild)!;
+      const bild = e.bart ? this.maleBart(e.bart) : this.bilder.get(e.bild)!;
       f.globalAlpha = Math.min(1, e.deckkraft);
       f.globalCompositeOperation = e.mischung;
       f.drawImage(bild, 0, 0, kante ?? bild.width, kante ?? bild.height);

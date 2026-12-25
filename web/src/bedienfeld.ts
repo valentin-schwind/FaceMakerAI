@@ -12,13 +12,19 @@ export const ANORDNUNG: Record<"links" | "rechts", [Gruppe, string[]][]> = {
     ["jaw", ["jawShape", "jawChin", "jawLength", "cheeksBone"]],
     ["outerface", ["earSize", "throatSize", "foreheadHeight"]],
     ["general", ["faceStyle", "skinDetails", "skinColor", "faceGender"]],
+    ["origin", ["originAfrican", "originEastAsian", "originSouthAsian"]],
   ],
   rechts: [
     ["eyes", ["eyeDistance", "eyeHeight", "eyeSize", "eyeOpening", "eyeShape", "eyeColor", "eyeRotation", "eyeDepth"]],
     ["mouth", ["lipRatio", "mouthWidth", "mouthHeight", "mouthDepth", "mouthOverlap", "mouthVolume"]],
-    ["hair", ["hairColor", "hairLength", "hairWaves", "hairStrands", "hairVolume"]],
+    ["hair", ["hairColor", "hairLength", "hairWaves", "hairStrands", "hairVolume", "hairGrey"]],
+    ["beard", ["beardLength", "beardShape", "beardDensity"]],
+    ["skin", ["faceAge", "skinFreckles", "skinMoles", "skinScar", "faceAsymmetry"]],
   ],
 };
+
+/** Diese Gruppen kamen später dazu und stehen am Anfang nur mit ihrem Titel da, so bleibt für die alten alles beim Alten. */
+const ANFANGS_ZU: Gruppe[] = ["origin", "beard", "skin"];
 
 interface Rueckruf {
   /** Während des Ziehens. */
@@ -48,8 +54,14 @@ interface Abschnitt {
   titel: HTMLElement;
   hilfe: HTMLButtonElement;
   marke: HTMLButtonElement;
+  klappe: HTMLButtonElement;
+  /** Höher heißt: später benutzt. */
+  benutzt: number;
 }
 
+/** Höhe eines Titels, siehe stil.css. */
+const KOPF = 26;
+const KLAPPE = '<svg viewBox="0 0 12 12" aria-hidden="true"><path class="voll" d="M2 4h8L6 9z" /></svg>';
 const PFEIL = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 9v5h5M10.5 13.5a7 7 0 1 1-1.5 5" /></svg>';
 
 function neues<K extends keyof HTMLElementTagNameMap>(art: K, klasse = "", eltern?: Element): HTMLElementTagNameMap[K] {
@@ -66,6 +78,8 @@ export class Bedienfeld {
   /** Gruppen, die vom Rand gelöst sind, und die Lücke, die sie dort hinterlassen. */
   private readonly geloest = new Map<HTMLElement, HTMLElement>();
 
+  private takt = 0;
+
   constructor(private readonly felder: HTMLElement, private readonly marken: HTMLElement, private readonly ruf: Rueckruf) {
     for (const seite of ["links", "rechts"] as const) {
       const spalte = felder.querySelector(`#${seite}`)!;
@@ -74,6 +88,8 @@ export class Bedienfeld {
         const huelle = neues("section", "gruppe");
         spalte.insertBefore(huelle, schluss);
         const kopf = neues("header", "", huelle);
+        const klappe = neues("button", "klappe", kopf);
+        klappe.innerHTML = KLAPPE;
         const titel = neues("h2", "", kopf);
         titel.id = `gruppe-${id}`;
         huelle.setAttribute("aria-labelledby", titel.id);
@@ -82,7 +98,11 @@ export class Bedienfeld {
         hilfe.addEventListener("click", () => ruf.hilfe(id));
         const marke = neues("button", "", marken);
         marke.addEventListener("click", () => this.springe(id));
-        this.abschnitte.push({ id, huelle, titel, hilfe, marke });
+        const abschnitt: Abschnitt = { id, huelle, titel, hilfe, marke, klappe, benutzt: 0 };
+        this.abschnitte.push(abschnitt);
+        klappe.addEventListener("click", () => this.klappe(abschnitt, huelle.classList.contains("zu")));
+        huelle.addEventListener("input", () => { abschnitt.benutzt = ++this.takt; });
+        this.klappe(abschnitt, !ANFANGS_ZU.includes(id));
         for (const name of namen) this.zeilen.push(this.baueZeile(REGLER_NACH_NAME.get(name)!, huelle));
       }
     }
@@ -97,11 +117,40 @@ export class Bedienfeld {
     this.beschrifte();
   }
 
+  /**
+   * Zeigt oder versteckt die Regler einer Gruppe. Reicht die Höhe der Spalte dann nicht mehr, schließen sich dort die am
+   * längsten nicht benutzten. Auf dem Handy sind immer alle offen, siehe stil.css.
+   */
+  private klappe(a: Abschnitt, auf: boolean): void {
+    this.stelle(a, auf);
+    if (!auf) return;
+    a.benutzt = ++this.takt;
+    const spalte = a.huelle.parentElement!;
+    const uebrig = () => spalte.scrollHeight - spalte.clientHeight;
+    if (this.geloest.has(a.huelle) || getComputedStyle(spalte).overflowY !== "auto") return;
+    const andere = this.abschnitte.filter((b) =>
+      b !== a && b.huelle.parentElement === spalte && !this.geloest.has(b.huelle) && !b.huelle.classList.contains("zu"));
+    while (andere.length && uebrig() > 1) {
+      const aelteste = Math.min(...andere.map((b) => b.benutzt));
+      const wahl = andere.filter((b) => b.benutzt === aelteste).sort((b, c) => b.huelle.offsetHeight - c.huelle.offsetHeight);
+      const weg = wahl.find((b) => b.huelle.offsetHeight - KOPF >= uebrig()) ?? wahl.at(-1)!;
+      this.stelle(weg, false);
+      andere.splice(andere.indexOf(weg), 1);
+    }
+  }
+
+  private stelle(a: Abschnitt, auf: boolean): void {
+    a.huelle.classList.toggle("zu", !auf);
+    a.klappe.setAttribute("aria-expanded", String(auf));
+    if (auf) for (const z of this.zeilen) if (z.regler.gruppe === a.id) this.zeigeWert(z);
+  }
+
   beschrifte(): void {
     const s = aktuelleSprache();
     this.marken.setAttribute("aria-label", text("gruppen"));
     for (const a of this.abschnitte) {
       a.titel.textContent = a.marke.textContent = GRUPPEN.find((g) => g.id === a.id)!.titel[s];
+      a.klappe.setAttribute("aria-label", a.titel.textContent);
       a.hilfe.title = `${a.titel.textContent}: ${text("erklaerung")}`;
       a.hilfe.setAttribute("aria-label", a.hilfe.title);
     }
@@ -124,7 +173,9 @@ export class Bedienfeld {
 
   springe(gruppe: Gruppe): void {
     const ruhig = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const { huelle } = this.abschnitte.find((a) => a.id === gruppe)!;
+    const abschnitt = this.abschnitte.find((a) => a.id === gruppe)!;
+    const { huelle } = abschnitt;
+    if (huelle.classList.contains("zu")) this.klappe(abschnitt, true);
     if (!this.geloest.has(huelle)) huelle.scrollIntoView({ block: "start", behavior: ruhig ? "auto" : "smooth" });
     for (const a of this.abschnitte) a.huelle.classList.toggle("gewaehlt", a.huelle === huelle);
     setTimeout(() => huelle.classList.remove("gewaehlt"), 1200);
@@ -144,6 +195,7 @@ export class Bedienfeld {
   private macheBeweglich(kopf: HTMLElement): void {
     const huelle = kopf.parentElement!;
     let griff: { x: number; y: number; links: number; oben: number } | null = null;
+    let gezogen = false;
     kopf.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || (e.target as Element).closest("button") || getComputedStyle(this.marken).display !== "none") return;
       const r = huelle.getBoundingClientRect();
@@ -153,6 +205,7 @@ export class Bedienfeld {
     kopf.addEventListener("pointermove", (e) => {
       if (!griff) return;
       const [dx, dy] = [e.clientX - griff.x, e.clientY - griff.y];
+      gezogen ||= Math.hypot(dx, dy) >= 4;
       if (!this.geloest.has(huelle)) {
         if (Math.hypot(dx, dy) < 4) return;
         const { width, height } = huelle.getBoundingClientRect();
@@ -168,6 +221,11 @@ export class Bedienfeld {
       huelle.style.top = `${Math.max(0, Math.min(innerHeight - 26, griff.oben + dy))}px`;
     });
     const ende = () => { griff = null; };
+    kopf.addEventListener("pointerdown", () => { gezogen = false; });
+    kopf.addEventListener("click", (e) => {
+      const a = this.abschnitte.find((b) => b.huelle === huelle);
+      if (a && !gezogen && !(e.target as Element).closest("button")) this.klappe(a, huelle.classList.contains("zu"));
+    });
     kopf.addEventListener("pointerup", ende);
     kopf.addEventListener("pointercancel", ende);
   }
@@ -251,6 +309,7 @@ export class Bedienfeld {
     }
     // Ohne offenes Haar bewirken Wellen, Strähnen und Volumen nichts.
     if (z.regler.name === "hairLength") this.felder.classList.toggle("ohne-frisur", w === 0);
+    if (z.regler.name === "beardLength") this.felder.classList.toggle("ohne-bart", w === 0);
     z.eingabe.setAttribute("aria-valuetext", stufe ? `${zahl}, ${stufe}` : `${zahl}, ${stufen[0][s]} – ${stufen[1][s]}`);
   }
 

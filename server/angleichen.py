@@ -103,10 +103,10 @@ def frontal(punkte: np.ndarray) -> float:
     return min(links, rechts) / max(links, rechts, 1)
 
 
-def ueblicher_mund(bild: Image.Image, tiefe: Image.Image, punkte: np.ndarray):
-    """Bringt extrem schmale oder breite Münder vor dem Bildmodell auf eine übliche Breite."""
+def ueblicher_mund(bilder: list[Image.Image], punkte: np.ndarray) -> list[Image.Image]:
+    """Bringt in Rendering, Tiefenkarte und Kantenvorlage extrem schmale oder breite Münder vor dem Bildmodell auf eine übliche Breite."""
     if frontal(punkte) < 0.2:  # am Rand des Gesichts würde das die Wange oder das Profil ausbeulen
-        return bild, tiefe
+        return bilder
 
     def abstand(paar):
         return np.linalg.norm(punkte[paar[0]] - punkte[paar[1]])
@@ -114,11 +114,11 @@ def ueblicher_mund(bild: Image.Image, tiefe: Image.Image, punkte: np.ndarray):
     breite = abstand(MUNDWINKEL) / abstand(SCHLAEFEN)
     ziel = min(max(breite, UEBLICH[0]), UEBLICH[1])
     if abs(ziel - breite) < 0.005:
-        return bild, tiefe
+        return bilder
     mitte = punkte[MUNDWINKEL].mean(0)
     nach = punkte[LIPPEN].copy()
     nach[:, 0] = mitte[0] + (nach[:, 0] - mitte[0]) * ziel / breite
-    return tuple(verzerre([bild, tiefe], punkte[LIPPEN], nach, punkte[FEST]))
+    return verzerre(bilder, punkte[LIPPEN], nach, punkte[FEST])
 
 
 def mund(ki: Image.Image, punkte_ki: np.ndarray, punkte: np.ndarray, spalt: float = 0.4) -> Image.Image:

@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ANORDNUNG } from "../src/bedienfeld";
 import { HILFE } from "../src/hilfe";
+import { Bart, bartVon, waechst } from "../src/bart";
 import { Frisur, frisurVon } from "../src/frisur";
-import { ebenen, gewichte, KOERPER, TEILE, TEXTUREN } from "../src/gesicht";
+import { ebenen, gewichte, HERKUNFT, KOERPER, ohneFeines, TEILE, TEXTUREN } from "../src/gesicht";
 import { baueNetze } from "../src/modelle";
 import { alsLink, ausLink, pruefeWerte, REGLER, standardwerte, zufallswerte, zwischenStufen, type Werte } from "../src/regler";
 
@@ -13,9 +14,13 @@ const roh = readFileSync(new URL("modelle.bin", assets));
 const daten = roh.buffer.slice(roh.byteOffset, roh.byteOffset + roh.byteLength) as ArrayBuffer;
 
 describe("Regler", () => {
-  it("sind die 37 des alten FaceMaker und vier für die Frisur", () => {
-    expect(REGLER.slice(37).map((r) => r.name)).toEqual(["hairLength", "hairWaves", "hairStrands", "hairVolume"]);
-    expect(new Set(REGLER.map((r) => r.name)).size).toBe(41);
+  it("sind die 37 des alten FaceMaker und dahinter die neuen in fester Reihenfolge", () => {
+    expect(REGLER.slice(37).map((r) => r.name)).toEqual([
+      "hairLength", "hairWaves", "hairStrands", "hairVolume",
+      "faceAge", "skinFreckles", "skinMoles", "skinScar", "faceAsymmetry", "hairGrey",
+      "beardLength", "beardDensity", "beardShape", "originAfrican", "originEastAsian", "originSouthAsian",
+    ]);
+    expect(new Set(REGLER.map((r) => r.name)).size).toBe(53);
   });
 
   it("stehen alle einmal im Bedienfeld und in der Hilfe, in ihrer Gruppe", () => {
@@ -40,13 +45,37 @@ describe("Regler", () => {
 
   it("wirken alle: jeder ändert Form oder Farbe", () => {
     const bild = (w: ReturnType<typeof standardwerte>) =>
-      JSON.stringify([[...gewichte(w)], TEILE.map((t) => ebenen(t, w)), frisurVon({ ...w, hairLength: 1 }), w.hairLength]);
+      JSON.stringify([[...gewichte(w)], TEILE.map((t) => ebenen(t, w)), frisurVon({ ...w, hairLength: 1 }), w.hairLength,
+        bartVon({ ...w, beardLength: 1 }), w.beardLength]);
     for (const r of REGLER) {
+      if (r.name === "faceAge") expect(bild({ ...standardwerte(), faceAge: 1 })).not.toBe(bild(standardwerte()));
+      if (r.name === "faceAge") continue; // unter 30 Jahren ändert sich nur der Text für das Bildmodell
       for (const ende of [0, 1]) {
         if (ende === r.standard) continue;
         expect(bild({ ...standardwerte(), [r.name]: ende }), r.name).not.toBe(bild(standardwerte()));
       }
     }
+  });
+
+  it("lassen Herkunft und Hautfarbe getrennt und mischen Herkünfte ohne Übertreibung", () => {
+    const w = standardwerte();
+    for (const n of Object.keys(HERKUNFT)) {
+      for (const t of TEILE) expect(ebenen(t, { ...w, [n]: 1 }), n).toEqual(ebenen(t, w));
+    }
+    const alle = gewichte({ ...w, originAfrican: 1, originEastAsian: 1, originSouthAsian: 1 }).get("nose_thick")!;
+    const breiten = Object.values(HERKUNFT).map((f) => f.nose_thick);
+    expect(alle).toBeCloseTo(breiten.reduce((a, b) => a + b) / breiten.length);
+  });
+
+  it("überschreiten zusammen keine Form", () => {
+    const w = Object.fromEntries(REGLER.map((r) => [r.name, 1]));
+    for (const [name, wert] of gewichte(w)) expect(wert, name).toBeLessThanOrEqual(1);
+  });
+
+  it("geben für die Kanten nur feine Hautdetails weg", () => {
+    const w = { ...zufallswerte(), faceAge: 0.9, beardLength: 1, skinFreckles: 1 };
+    expect(ohneFeines(w)).toEqual({ ...w, faceAge: 1 / 6, skinFreckles: 0, skinMoles: 0, skinScar: 0 });
+    expect(ohneFeines(standardwerte())).toEqual(standardwerte());
   });
 
   it("treffen die Stufen genau und mischen dazwischen", () => {
@@ -74,7 +103,7 @@ describe("Speichern", () => {
 
   it("liest alte Links, was damals fehlte, steht auf Standard", () => {
     const w = zufallswerte();
-    for (const anzahl of [37, 39]) {
+    for (const anzahl of [37, 39, 41]) {
       const zurueck = ausLink(alsLink(w).slice(0, 2 * anzahl))!;
       REGLER.forEach((r, i) => expect(zurueck[r.name], r.name).toBeCloseTo(i < anzahl ? w[r.name] : r.standard, 3));
     }
@@ -99,6 +128,21 @@ describe("Netz", () => {
     expect(position()).not.toEqual(vorher);
     netze.face.verforme(new Map());
     expect(position()).toEqual(vorher);
+  });
+
+  it("verschiebt bei Asymmetrie nur eine Seite", () => {
+    netze.face.verforme(new Map());
+    const vorher = position();
+    netze.face.verforme(new Map([["eyes_down|links", 1]]));
+    const nachher = position();
+    let [links, rechts] = [0, 0];
+    for (let i = 0; i < vorher.length; i += 3) {
+      const weg = Math.abs(nachher[i + 1] - vorher[i + 1]);
+      if (vorher[i] < -0.05) links = Math.max(links, weg);
+      if (vorher[i] > 0.05) rechts = Math.max(rechts, weg);
+    }
+    expect(links).toBeGreaterThan(0.04);
+    expect(rechts).toBe(0);
   });
 
   it("hat nach jeder Verformung gültige Normalen", () => {
@@ -187,5 +231,51 @@ describe("Frisur", () => {
     expect(frisur.geometrie.getAttribute("normal").array.every(Number.isFinite)).toBe(true);
     for (const l of [0, 0.2, 0.4, 0.9]) forme(l, 1, l);
     expect(Buffer.from(forme(0.6, 0.7).buffer).equals(Buffer.from(vorher.buffer))).toBe(true);
+  });
+});
+
+describe("Bart", () => {
+  const netze = baueNetze(angaben, daten);
+  // Vereinfachte Form: ein Streifen unter der Nase gehört zum Schnurrbart, das Kinn darunter zum Vollbart.
+  const bart = new Bart(netze.face, netze.shirt, (u, v) =>
+    [Number(Math.abs(u - 0.5) < 0.12 && v > 0.36 && v < 0.48), v > 0.45 ? 0 : 0.8], () => 1);
+  const forme = (mehr: Partial<Werte>) => {
+    const w = { ...standardwerte(), faceGender: 1, ...mehr } as Werte;
+    for (const t of KOERPER) netze[t].verforme(gewichte(w));
+    bart.forme(w, gewichte(w));
+    return Float32Array.from(bart.geometrie.getAttribute("position").array);
+  };
+  /** Höhe der untersten Spitze und Anzahl der sichtbaren Haare. */
+  const messe = (p: Float32Array) => {
+    let [tief, zahl] = [Infinity, 0];
+    for (let i = 0; i < p.length; i += 48) { // 8 Punkte mit je 2 Ecken
+      if (Math.hypot(p[i] - p[i + 45], p[i + 1] - p[i + 46], p[i + 2] - p[i + 47]) < 1e-3) continue;
+      zahl++;
+      tief = Math.min(tief, p[i + 46]);
+    }
+    return { tief, zahl };
+  };
+
+  it("wächst mit dem Regler und ist ganz links weg", () => {
+    expect(messe(forme({ beardLength: 0 })).zahl).toBe(0);
+    const tiefen = [0.25, 0.5, 0.75, 1].map((beardLength) => messe(forme({ beardLength })).tief);
+    for (let i = 1; i < tiefen.length; i++) expect(tiefen[i]).toBeLessThan(tiefen[i - 1] - 0.01);
+  });
+
+  it("wird dichter und breitet sich mit der Form aus", () => {
+    const zahl = (mehr: Partial<Werte>) => messe(forme({ beardLength: 0.6, ...mehr })).zahl;
+    expect(zahl({ beardDensity: 1 })).toBeGreaterThan(2 * zahl({ beardDensity: 0.2 }));
+    expect(zahl({ beardShape: 1 })).toBeGreaterThan(1.5 * zahl({ beardShape: 0 }));
+    expect(zahl({ beardShape: 0 })).toBeGreaterThan(0);
+    expect([waechst(0, 0) > 0.3, waechst(0, 0.5), waechst(1, 0.92)]).toEqual([true, 0, 1]);
+  });
+
+  it("hat gültige Punkte und kehrt in jede Form zurück", () => {
+    const vorher = forme({ beardLength: 1 });
+    for (const name of ["position", "normal", "haar"]) {
+      expect(bart.geometrie.getAttribute(name).array.every(Number.isFinite), name).toBe(true);
+    }
+    forme({ beardLength: 0.3, faceGender: 0 });
+    expect(Buffer.from(forme({ beardLength: 1 }).buffer).equals(Buffer.from(vorher.buffer))).toBe(true);
   });
 });
