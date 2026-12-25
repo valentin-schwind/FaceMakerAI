@@ -306,6 +306,8 @@ class Bildmodell:
             for andere in (maske, np.array(lies(stoff, "L")).astype(np.float32) / 255 if stoff is not None else None):
                 haut = haut if andere is None else haut * (1 - andere)
             ki = angleichen.ton(ki, start, haut)
+            if any(werte.get(name, 0) > 0 for name in ("skinFreckles", "skinMoles", "skinScar")):
+                ki = angleichen.flecken(ki, start, haut)
             if offen is not None:  # nur zusammenhängendes Haar, zwischen Barthaaren käme der Ton der Haut dazu
                 ki = angleichen.ton(ki, start, cv2.morphologyEx(offen, cv2.MORPH_OPEN, np.ones((9, 9))))
         if treue is not None:
@@ -320,4 +322,6 @@ class Bildmodell:
             ki = ImageChops.multiply(ki, Image.blend(Image.new("RGB", groesse, "white"), flecken, e.nachtrag_flecken))
         if stoff is not None:
             ki = angleichen.stoff(ki, rendering, lies(stoff, "RGB"))
+        if offen is not None and not seite:  # die Seiten richten sich schon nach dem Bild von vorn
+            ki = angleichen.haarfarbe(ki, rendering, offen)
         return angleichen.freistellen(ki, tiefe, maske)

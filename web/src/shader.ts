@@ -126,6 +126,18 @@ float kiOffen(sampler2D tiefe, vec2 ort, float abstand, float weite) {
   return frei / 9.0;
 }
 
+/** Wie viel der weiteren Umgebung nichts verdeckt. Die Stellen liegen auf einer Spirale, so entstehen keine Stufen. */
+float kiUmher(sampler2D tiefe, vec2 ort, float abstand, float weite) {
+  float frei = 0.0;
+  vec2 schritt = weite / vec2(textureSize(tiefe, 0));
+  for (int i = 0; i < 32; i++) {
+    float winkel = 2.4 * float(i);
+    float d = texture2D(tiefe, ort + sqrt((float(i) + 0.5) / 32.0) * vec2(cos(winkel), sin(winkel)) * schritt).r;
+    frei += 1.0 - smoothstep(2.0, 5.0, abstand - KI_NAH * KI_FERN / (KI_FERN - d * (KI_FERN - KI_NAH)));
+  }
+  return frei / 32.0;
+}
+
 float kiFrei(sampler2D tiefe, vec2 ort, float abstand) {
   return smoothstep(0.35, 0.95, kiOffen(tiefe, ort, abstand, 2.0));
 }
@@ -176,6 +188,8 @@ vec3 kiVonDerSeite(sampler2D portraet, sampler2D tiefe, vec4 p, float zugewandt,
   #endif
   #ifdef HAUT
     w *= kiOhneHaare(portraet, tiefe, ort, p.w, modell, 0.0);
+    // Wo im Bild das Haar davor hängt, läuft es weich aus. Sonst stünde dessen Umriss als Naht vor dem Ohr.
+    w *= smoothstep(0.5, 1.0, kiUmher(tiefe, ort, p.w, 40.0));
   #elif defined(HAAR) && !defined(BART)
     // Umgekehrt trifft manche Strähne im Bild auf Haut oder Stoff.
     vec3 zuHell = ki.rgb - modell;
@@ -254,9 +268,15 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
     #ifdef HAUT
       // Auf der Schattenseite ist das Modell an der Schläfe fast schwarz, im Porträt nie. Dort, neben
       // den Augen, hilft die Haut weiter innen.
-      vec3 innen = vec3(0.0);
-      for (int y = -1; y <= 1; y++) innen = max(innen, texture2D(portraet, vec2(mix(ort.x, 0.5, 0.25), ort.y + 0.05 * float(y))).rgb);
-      ersatz = max(ersatz, 0.7 * innen * (1.0 - haar) * (1.0 - vHals.x) * smoothstep(0.23, 0.28, abs(ort.x - 0.5)));
+      // Ein Mittel aus vielen Stellen, einzelne Poren und Falten würden zu Streifen. Haut ist hell und warm, Augen
+      // und Brauen zählen deshalb kaum mit.
+      vec4 innen = vec4(0.0);
+      for (int x = 0; x < 4; x++) for (int y = -3; y <= 3; y++) {
+        vec3 dort = texture2D(portraet, vec2(mix(ort.x, 0.5, 0.16 + 0.04 * float(x)), ort.y + 0.017 * float(y))).rgb;
+        float warm = max(dort.r - dort.b, 0.0);
+        innen += vec4(dort, 1.0) * (warm * warm + 1e-5);
+      }
+      ersatz = max(ersatz, 0.72 * innen.rgb / innen.a * (1.0 - haar) * (1.0 - vHals.x) * smoothstep(0.23, 0.28, abs(ort.x - 0.5)));
     #endif
     return vec4(mix(ersatz, ki.rgb, w), w);
   #endif

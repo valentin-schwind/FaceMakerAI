@@ -12,9 +12,10 @@ import { zufallsfolge } from "./zufall";
 
 const STRAEHNEN = 5000;
 const LEITEN = 170;
-/** Punkte je Strähne. Eine Locke braucht etwa sechs. */
 /** Punkte je Strähne, an jedem stehen zwei Ecken nebeneinander. Der Shader zählt sie ab. */
-export const PUNKTE = 40;
+export const PUNKTE = 60;
+/** So viele Punkte braucht eine Locke, mit weniger wird sie eckig wie Kreppeisen. */
+const JE_LOCKE = 10;
 const SCHRITT = 0.06;
 const SCHRITTE = 54;
 const SCHEITEL = 0.1;
@@ -467,7 +468,7 @@ export class Frisur {
       const t = i / (PUNKTE - 1);
       return (0.45 + 0.55 * weich(0, 0.35, t)) * (1 - 0.55 * weich(0.75, 1, t));
     });
-    // Läuft beim Ziehen eines Reglers für 200.000 Punkte je Bild. Deshalb einzelne Zahlen statt Listen und Hilfsfunktionen.
+    // Läuft beim Ziehen eines Reglers für 300.000 Punkte je Bild. Deshalb einzelne Zahlen statt Listen und Hilfsfunktionen.
     for (let nr = 0; nr < STRAEHNEN; nr++) {
       const w = this.wurzeln[nr];
       const von = nr * PUNKTE * 3;
@@ -483,7 +484,7 @@ export class Frisur {
       const wellig = ausschlag > 0 && s > 0;
       const hub = ausschlag * (0.7 + 0.5 * w.z[2]);
       // Jede Locke dreht sich in ihrem eigenen Takt, sonst sähe das Haar nach Kreppeisen aus.
-      const eigen = takt * (1 + locken * 0.7 * (this.wurzeln[w.leit].z[1] - 0.35));
+      const eigen = Math.min(takt * (1 + locken * 0.7 * (this.wurzeln[w.leit].z[1] - 0.35)), (2 * Math.PI * PUNKTE) / (JE_LOCKE * Math.max(s, 0.01)));
       const dicke = s > 0 ? 0.0035 + 0.004 * w.z[3] : 0;
       // Tiefer liegende Strähnen bekommen weniger Licht.
       const licht = (0.78 + 0.22 * w.z[0]) * (0.9 + 0.2 * w.z[3]) * (1 + 0.4 * straehnen * (this.wurzeln[w.leit].z[3] - 0.5));

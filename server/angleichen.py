@@ -155,6 +155,17 @@ def stoff(ki: Image.Image, rendering: Image.Image, maske: Image.Image) -> Image.
     return _uebernimm(vorher, vorher + versatz, deckung)
 
 
+def haarfarbe(ki: Image.Image, rendering: Image.Image, haare: np.ndarray) -> Image.Image:
+    """Offenes Haar behält den Farbton des Renderings, Helligkeit und Glanz bleiben. Sonst wird aus Dunkelblond oft Rot."""
+    sicher = haare > 0.9
+    if sicher.sum() < 200:
+        return ki
+    vorher = _lab(ki)
+    versatz = np.median(_lab(rendering)[sicher], 0) - np.median(vorher[sicher], 0)
+    versatz[0] = 0
+    return _uebernimm(vorher, vorher + versatz, haare)
+
+
 def ton(ki: Image.Image, start: Image.Image, haut: np.ndarray, anteil: float = 0.7) -> Image.Image:
     """Bringt die Haut im Großen auf Helligkeit und Farbe des Startbilds. Einzelheiten bleiben, wie sie sind.
 
@@ -163,6 +174,22 @@ def ton(ki: Image.Image, start: Image.Image, haut: np.ndarray, anteil: float = 0
     neu, alt = (np.array(b.convert("RGB")).astype(np.float32) for b in (ki, start))
     versatz = _verwischt(alt - neu, haut, 0.07 * ki.width) * cv2.GaussianBlur(haut, (0, 0), 2)[..., None]
     return Image.fromarray(np.clip(neu + anteil * versatz, 0, 255).round().astype(np.uint8))
+
+
+def flecken(ki: Image.Image, start: Image.Image, haut: np.ndarray, anteil: float = 0.7) -> Image.Image:
+    """Holt Sommersprossen, Muttermale und Narbe des Startbilds zurück, die das Bildmodell geglättet hat."""
+    kern = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * round(0.012 * ki.width) + 1,) * 2)
+
+    def dunkler(b: Image.Image) -> tuple[np.ndarray, np.ndarray]:
+        """Das Bild und wie viel dunkler jeder Punkt ist als die Haut um ihn herum."""
+        punkte = np.array(b.convert("RGB")).astype(np.float32) + 1
+        return punkte, punkte / cv2.morphologyEx(punkte, cv2.MORPH_CLOSE, kern)
+
+    (neu, da), (_, soll) = dunkler(ki), dunkler(start)
+    fehlt = np.maximum(0.96 - soll / da, 0)  # Poren sind nur wenig dunkler
+    # Am Rand der Maske liegen Haare, die sind keine Flecken.
+    deckung = cv2.GaussianBlur(cv2.erode(haut, np.ones((9, 9))), (0, 0), 2)[..., None]
+    return Image.fromarray((neu * (1 - anteil * fehlt * deckung) - 1).clip(0, 255).round().astype(np.uint8))
 
 
 def _verwischt(bild: np.ndarray, gewicht: np.ndarray, radius: float) -> np.ndarray:

@@ -113,6 +113,28 @@ def test_pullover_behaelt_die_farbe_des_renderings():
     assert np.abs(ergebnis[5, 32] - (205, 190, 175)).max() <= 2
 
 
+def test_haarfarbe_folgt_dem_rendering():
+    rot, braun = Image.new("RGB", (64, 64), (90, 45, 30)), Image.new("RGB", (64, 64), (60, 42, 28))
+    haare = np.zeros((64, 64), np.float32)
+    haare[:32] = 1
+    ergebnis = np.array(angleichen.haarfarbe(rot, braun, haare)).astype(int)
+    assert ergebnis[5, 32, 0] - ergebnis[5, 32, 1] < 30  # vorher 45
+    assert abs(ergebnis[5, 32].mean() - 55) < 6  # die Helligkeit bleibt
+    assert np.abs(ergebnis[55, 32] - (90, 45, 30)).max() <= 2
+
+
+def test_flecken_kommen_nur_auf_der_haut_zurueck():
+    glatt, fleckig = Image.new("RGB", (400, 400), (200, 160, 140)), Image.new("RGB", (400, 400), (200, 160, 140))
+    for ort in ((100, 100, 104, 104), (100, 300, 104, 304)):
+        fleckig.paste((120, 80, 60), ort)
+    haut = np.zeros((400, 400), np.float32)
+    haut[:200] = 1
+    ergebnis = np.array(angleichen.flecken(glatt, fleckig, haut)).astype(int)
+    assert ergebnis[102, 102, 0] < 155
+    assert np.abs(ergebnis[302, 102] - (200, 160, 140)).max() <= 1
+    assert np.abs(ergebnis[150, 150] - (200, 160, 140)).max() <= 1
+
+
 def test_verzerren_bewegt_nur_die_gewuenschten_punkte():
     bild = Image.new("RGB", (128, 128), "black")
     bild.paste("white", (60, 60, 69, 69))
