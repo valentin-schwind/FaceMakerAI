@@ -68,7 +68,9 @@ Enden der Formregler darf sich das Bild weniger vom Rendering lösen, sonst zieh
 
 Was das Rendering als Strich zeigt, malt das Modell als Strich nach, dann sieht das Foto gezeichnet aus. Deshalb kommen
 Haare und Falten weichgezeichnet und fast ohne Kanten an. Falten zeichnet das Modell nach dem Text, der dafür ein etwas
-älteres Gesicht beschreibt und den Unterschied zu einem jungen verstärkt.
+älteres Gesicht beschreibt und den Unterschied zu einem jungen verstärkt. Ab 62 Jahren kommen Falten und Tränensäcke im
+Startbild kräftiger an, als sie das Rendering zeigt. Zwischen den Brauen zeichnet das Modell bei Alten gern Zornesfalten.
+Der Server glättet sie und hebt die inneren Enden der Brauen etwas an.
 
 Make-up und Augenfarbe schwächt das Modell stark ab, deshalb legt die Seite sie danach aus dem 3D-Modell darüber.
 Make-up wirkt so ohne neues Bild. Sehr schmale und breite Münder zieht das Modell zur Mitte zurück, der Server verschiebt

@@ -41,6 +41,8 @@ FEST = OVAL + [1, 2, 98, 327, 129, 358, 33, 133, 362, 263, 159, 145, 386, 374, 5
 
 UEBLICH = (0.36, 0.46)  # Mundbreite zu Gesichtsbreite, die das Bildmodell noch sauber zeichnet
 
+BRAUEN_INNEN = (55, 285)
+
 
 def _lade_modell() -> bytes:
     if ABLAGE.is_file():
@@ -131,6 +133,45 @@ def mund(ki: Image.Image, punkte_ki: np.ndarray, punkte: np.ndarray, spalt: floa
     halb = (punkte_ki[INNEN_UNTEN] - punkte_ki[INNEN_OBEN]) * spalt / 2
     ziel[INNEN_OBEN], ziel[INNEN_UNTEN] = mitte - halb, mitte + halb
     return verzerre([ki], punkte_ki[LIPPEN], ziel[LIPPEN], punkte_ki[FEST])[0]
+
+
+def vertiefe(bild: Image.Image, wo: np.ndarray, staerke: float) -> Image.Image:
+    """Verstärkt Falten und Tränensäcke als weiche Schatten, `staerke` 1 ändert nichts."""
+    farbe = np.array(bild.convert("RGB")).astype(np.float32)
+    hell = farbe.mean(-1)
+    falte = np.clip((hell - cv2.GaussianBlur(hell, (0, 0), 0.01 * bild.width)) / np.maximum(hell, 20), -0.5, 0.3)
+    farbe *= (1 + (staerke - 1) * falte * wo)[..., None]
+    return Image.fromarray(np.clip(farbe, 0, 255).round().astype(np.uint8))
+
+
+def entspanne(ki: Image.Image, punkte: np.ndarray, anteil: float) -> Image.Image:
+    """Glättet die senkrechten Falten zwischen den Brauen, sonst sieht ein altes Gesicht verärgert aus.
+
+    Querfalten und Poren bleiben.
+    """
+    links, rechts, mitte = punkte[BRAUEN_INNEN[0]], punkte[BRAUEN_INNEN[1]], (punkte[8] + punkte[9]) / 2
+    weite = float(np.linalg.norm(rechts - links))
+    if frontal(punkte) < -0.1 or weite < 8:
+        return ki
+    bild = np.array(ki.convert("RGB")).astype(np.float32)
+    y, x = np.mgrid[:ki.height, :ki.width].astype(np.float32)
+    entfernung = ((x - mitte[0]) / (0.5 * weite)) ** 2 + ((y - mitte[1] + 0.1 * weite) / (0.62 * weite)) ** 2
+    deckung = (anteil * np.clip(1.6 - entfernung, 0, 1))[..., None]
+    grund = cv2.GaussianBlur(bild, (0, 0), 0.22 * weite)
+    poren = bild - cv2.GaussianBlur(bild, (0, 0), 0.012 * weite)
+    quer = cv2.GaussianBlur(bild - poren - grund, (0, 0), sigmaX=0.2 * weite, sigmaY=0.8)
+    return Image.fromarray((bild + deckung * (grund + quer + poren - bild)).clip(0, 255).round().astype(np.uint8))
+
+
+def hebe_brauen(ki: Image.Image, punkte: np.ndarray, anteil: float) -> Image.Image:
+    """Hebt die inneren Enden der Brauen etwas an. Bei alten Gesichtern zieht das Bildmodell sie wie im Ärger herunter."""
+    if frontal(punkte) < -0.1:
+        return ki
+    von = punkte[[55, 107, 285, 336, 65, 66, 295, 296]]
+    weite = np.linalg.norm(punkte[BRAUEN_INNEN[1]] - punkte[BRAUEN_INNEN[0]])
+    weg = np.array([0.16, 0.16, 0.16, 0.16, 0.09, 0.09, 0.09, 0.09]) * anteil * weite
+    fest = [33, 133, 159, 145, 362, 263, 386, 374, 168, 6, 10, 151, 234, 454, 1, 46, 276, 70, 300, 53, 283, 63, 293]
+    return verzerre([ki], von, von - np.c_[np.zeros(8), weg], punkte[fest])[0]
 
 
 def _lab(bild: Image.Image) -> np.ndarray:

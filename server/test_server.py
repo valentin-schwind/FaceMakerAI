@@ -99,7 +99,7 @@ def test_beschreibungen_nennen_die_merkmale():
     assert "adult" in einzige()
     assert einzige(hairWaves=1) == einzige()  # ohne offenes Haar gibt es keine Wellen
     assert einzige(hairLength=1, hairWaves=1) != einzige(hairLength=1)
-    assert "80 years old" in einzige(faceAge=1) and "wrinkled" in einzige(faceAge=1)
+    assert "95 years old" in einzige(faceAge=1) and "wrinkled" in einzige(faceAge=1)
     assert "beard" in einzige(faceGender=1, beardLength=1) and "beard" not in einzige(faceGender=1)
     assert "freckles" in einzige(skinFreckles=1) and "freckles" not in einzige()
 
@@ -198,6 +198,18 @@ def test_freistellen_laesst_graues_haar_am_kopf_ohne_loecher():
     haare[100:235, 100:350] = 1
     lose, anliegend = (np.array(angleichen.freistellen(bild, tiefe, haare, h)) for h in (None, haare))
     assert lose[170, 120, 3] < 60 and anliegend[170, 120, 3] == 255
+
+
+def test_stirnfalten_verschwinden_nur_zwischen_den_brauen():
+    bild = np.full((400, 400, 3), 180, np.uint8)
+    bild[:, 199:202] = 120  # eine senkrechte Falte durch das ganze Gesicht
+    bild[150] = 120  # und eine Querfalte
+    punkte = np.zeros((478, 2))
+    punkte[[55, 285, 8, 9]] = [(160, 160), (240, 160), (200, 165), (200, 145)]
+    punkte[[1, 234, 454]] = [(200, 220), (100, 200), (300, 200)]
+    neu = np.array(angleichen.entspanne(Image.fromarray(bild), punkte, 1.0)).astype(int)
+    assert abs(neu[165, 200, 0] - neu[165, 215, 0]) < 25 and neu[165, 200, 0] > 150
+    assert neu[150, 215, 0] < 160 and (neu[320] == bild[320]).all()
 
 
 def test_korn_ist_fein_und_laesst_die_deckung():

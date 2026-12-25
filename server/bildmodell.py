@@ -35,7 +35,7 @@ TIEFE, KANTEN = 1, 3  # so heißen die Vorgaben im ControlNet
 # umgeschaltet. So springt das Gesicht nicht, wenn ein Regler eine Stufe überschreitet.
 STUFEN = {
     "faceGender": ["woman", "man"],
-    "faceAge": ["20", "30", "40", "50", "60", "70", "80"],
+    "faceAge": ["20", "30", "40", "50", "60", "80", "95"],  # das Modell zeichnet Alte zu jung, siehe text_aelter
     "skinColor": ["very dark brown skin", "medium brown skin", "very pale skin"],
     "hairColor": ["black", "brown", "medium blonde", "ginger red", "light platinum blonde"],
     "hairGrey": ["{farbe}", "greying {farbe}", "grey"],
@@ -58,12 +58,12 @@ STANDARDALTER = 1 / 6
 STANDARD = {"faceAge": STANDARDALTER, "eyeColor": 1 / 6, "beardShape": 1.0}  # sonst die Mitte oder bei Merkmalen null
 MITTE = {"faceGender", "skinColor", "hairColor"}
 # Die Zahl allein lässt das Modell jünger aussehen, deshalb steht das Alter dreimal im Text.
-ALTERSWORT = ["young", "", "", "middle-aged", "elderly", "elderly", "very old"]
+ALTERSWORT = ["young", "", "", "middle-aged", "elderly", "very old", "very old"]
 FALTEN = [
     "", "", "fine lines around the eyes", "forehead lines, fine crow's feet",
     "wrinkled skin, fine crow's feet, forehead lines, nasolabial folds, sagging jowls",
-    "deeply wrinkled skin, fine crow's feet, forehead lines, sagging jowls, eye bags",
-    "very deeply wrinkled skin, fine crow's feet, forehead lines, sagging skin, age spots"
+    "very deeply wrinkled skin, fine crow's feet, forehead lines, sagging skin, age spots",
+    "extremely wrinkled weathered face, fine cheek wrinkles, drooping eyelids, thin lips, age spots"
 ]
 
 AUGENHOEHE = 0.42  # in der Vorlage, von oben gemessen
@@ -80,18 +80,19 @@ class Einstellungen:
     # Wie weit sich das Bild vom Startbild lösen darf: bis 30, mit etwa 60 und mit 80 Jahren. Bei zu wenig Freiheit malt das
     # Modell die Falten des Renderings als Striche nach. In der Seite steckt schon das fertige Gesicht von vorn, deshalb
     # genügt dort weniger.
-    staerke: tuple[float, float, float] = (0.75, 0.8, 0.62)
+    staerke: tuple[float, float, float] = (0.75, 0.8, 0.72)
     staerke_seite: tuple[float, float, float] = (0.6, 0.6, 0.6)
     staerke_gekaemmt: float = 0.5  # höchstens so viel Freiheit an den Seiten von zurückgekämmtem Haar
     staerke_extrem: float = 0.62  # höchstens so viel Freiheit bei einer Form ganz am Ende der Regler
     # Danach zeichnet das Modell das Bild von vorn noch einmal leicht nach. Erst dabei entstehen Poren und einzelne Haare,
     # und Sommersprossen, Muttermale und Narbe wachsen in die Haut ein.
     feinschliff: float = 0.35
-    # Mit etwa 60 und mit 80 Jahren wird das Startbild um so viele Bildpunkte weichgezeichnet. Ab etwa 60 beschreibt der Text
+    # Mit etwa 60 und mit 80 Jahren wird das Startbild um so viele Bildpunkte weichgezeichnet. Ab etwa 45 beschreibt der Text
     # ein um diesen Anteil des Reglers älteres Gesicht, und sein Unterschied zu einem mit 30 Jahren zählt um so viel mehr.
     falten_weich: tuple[float, float] = (1.2, 0.5)
     text_aelter: float = 0.3
-    text_betont: float = 0.5
+    text_betont: tuple[float, float] = (0.5, 0.6)  # mit etwa 60 und mit 80 Jahren
+    falten_tief: float = 2.2  # um so viel kräftiger zeigt das Startbild die Falten mit 80 Jahren
     nachtrag_flecken: float = 0.5
     schritte: int = 6
     schritte_seite: int = 5
@@ -111,7 +112,10 @@ def anteil_extrem(werte: dict[str, float]) -> float:
 
 
 def beschreibe(stufen: dict[str, int]) -> str:
-    """Ein Satz zum Gesicht, wenn jeder Regler genau auf einer Stufe steht. Er muss in 77 Textstücke passen."""
+    """Ein Satz zum Gesicht, wenn jeder Regler genau auf einer Stufe steht.
+
+    Das Modell liest nur 77 Textstücke, mehr fällt hinten weg. Deshalb steht am Ende, was das Startbild ohnehin zeigt.
+    """
     w = {name: STUFEN[name][i] for name, i in stufen.items()}
     farbe = w["hairGrey"].format(farbe=w["hairColor"])
     herkunft = " ".join(filter(None, (w["originAfrican"], w["originEastAsian"], w["originSouthAsian"])))
@@ -267,6 +271,9 @@ class Bildmodell:
         def lies(b: Image.Image, art: str) -> Image.Image:
             return b.convert(art).resize(groesse, Image.Resampling.LANCZOS)
 
+        def zwischen(paar: tuple[float, float], anteil: float) -> float:
+            return paar[0] + (paar[1] - paar[0]) * anteil
+
         rendering, umriss = lies(bild, "RGB"), lies(tiefe, "RGB")
         linien = lies(linien, "RGB") if linien is not None else rendering
         maske = np.array(lies(haare, "L")).astype(np.float32) / 255 if haare is not None else None
@@ -293,18 +300,23 @@ class Bildmodell:
             start, tiefe, linien = angleichen.ueblicher_mund([start, tiefe, linien], punkte)
         alt = max(0.0, (werte.get("faceAge", STANDARDALTER) - STANDARDALTER) / (1 - STANDARDALTER))
         tief = min(1.0, alt / 0.6)
-        im_text = min(1.0, werte.get("faceAge", STANDARDALTER) + e.text_aelter * tief)
+        reif = min(1.0, alt / 0.3)  # mit 45 Jahren beschreibt der Text schon ein deutlich älteres Gesicht
+        # Mit 60 Jahren steht im Text schon 80, die letzte Stufe bleibt ganz alten Gesichtern.
+        im_text = werte.get("faceAge", STANDARDALTER) + e.text_aelter * reif
+        im_text = float(np.interp(im_text, (0, 4 / 6, 1, 1.25), (0, 4 / 6, 5 / 6, 1)))
         worte, ganzes = self._textvektor({**werte, "faceAge": im_text})
+        scharf = start
         if alt > 0:
             jung = self._textvektor({**werte, "faceAge": STANDARDALTER})
-            worte, ganzes = (a + e.text_betont * tief * (a - j) for a, j in zip((worte, ganzes), jung))
+            betont = float(np.interp(alt, (0.6, 1), e.text_betont)) * reif
+            worte, ganzes = (a + betont * (a - j) for a, j in zip((worte, ganzes), jung))
             # Falten nur als weiche Schatten, als Striche sähen sie wie auf junge Haut gemalt aus.
             weite = float(np.interp(alt, (0, 0.6, 1), (0.3, *e.falten_weich)))
             start = verwische(start, np.ones((start.height, start.width), np.float32), weite)
+            if alt > 0.6 and not seite:  # auf der Seite liegt schon das fertige Gesicht
+                haut = np.ones((start.height, start.width), np.float32) if maske is None else 1 - maske
+                start = angleichen.vertiefe(start, haut, zwischen((1.0, e.falten_tief), (alt - 0.6) / 0.4))
         extrem = anteil_extrem(werte)
-
-        def zwischen(paar: tuple[float, float], anteil: float) -> float:
-            return paar[0] + (paar[1] - paar[0]) * anteil
 
         def vorgaben(tiefe: Image.Image, linien: Image.Image) -> list[Image.Image]:
             return [tiefe, kantenbild(linien, offen, maske, tief)]
@@ -345,10 +357,12 @@ class Bildmodell:
             if offen is not None:  # nur zusammenhängendes Haar, zwischen Barthaaren käme der Ton der Haut dazu
                 ki = angleichen.ton(ki, start, cv2.morphologyEx(offen, cv2.MORPH_OPEN, np.ones((9, 9))))
         if treue is not None:
-            ki = Image.composite(start, ki, Image.fromarray(cv2.GaussianBlur(np.array(lies(treue, "L")), (0, 0), 7)))
+            ki = Image.composite(scharf, ki, Image.fromarray(cv2.GaussianBlur(np.array(lies(treue, "L")), (0, 0), 7)))
         punkte_ki = self._landmarken(ki) if punkte is not None else None
         if punkte_ki is not None:
             ki = angleichen.mund(ki, punkte_ki, punkte)
+            if alt > 0:
+                ki = angleichen.entspanne(ki, punkte_ki, tief)
         if flecken is not None:
             flecken = lies(flecken, "RGB")
             ki = ImageChops.multiply(ki, flecken)
@@ -361,6 +375,8 @@ class Bildmodell:
             punkte_ki = self._landmarken(ki) if punkte is not None else None
             if punkte_ki is not None:
                 ki = angleichen.mund(ki, punkte_ki, punkte)
+                if alt > 0:
+                    ki = angleichen.hebe_brauen(angleichen.entspanne(ki, punkte_ki, tief), punkte_ki, tief)
         if flecken is not None:
             # Große Flecken und die Narbe glättet das Modell dabei, ein Hauch davon kommt deshalb noch einmal darüber.
             ki = ImageChops.multiply(ki, Image.blend(Image.new("RGB", groesse, "white"), flecken, e.nachtrag_flecken))
