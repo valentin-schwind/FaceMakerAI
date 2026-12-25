@@ -102,15 +102,16 @@ function ueberblendung(praefix: string, farben: string[], wert: number): Ebene[]
   ];
 }
 
-/**
- * Farben, die auf der Haut liegen: Make-up, Sommersprossen, Muttermale und Narbe. Das Bildmodell schwächt oder vergröbert
- * sie, deshalb kommen sie erst danach auf sein Bild und wirken ohne ein neues.
- */
+/** Was zur Haut selbst gehört. Daraus macht das Bildmodell echte Sommersprossen, Muttermale und eine echte Narbe. */
+export const hautflecken = (w: Werte): Ebene[] => [
+  { bild: "skin_freckles", deckkraft: w.skinFreckles, mischung: "multiply" },
+  { bild: "skin_moles", deckkraft: w.skinMoles, mischung: "multiply" },
+  { bild: "skin_scar", deckkraft: w.skinScar, mischung: "multiply" },
+];
+
+/** Make-up. Das Bildmodell schwächt es stark ab, deshalb kommt es erst danach auf sein Bild und wirkt ohne ein neues. */
 export function makeup(w: Werte): Ebene[] {
   return [
-    { bild: "skin_freckles", deckkraft: w.skinFreckles, mischung: "multiply" },
-    { bild: "skin_moles", deckkraft: w.skinMoles, mischung: "multiply" },
-    { bild: "skin_scar", deckkraft: w.skinScar, mischung: "multiply" },
     { bild: "skin_eyeshadow", deckkraft: w.eyeShadow, mischung: "multiply" },
     { bild: "skin_lipstick", deckkraft: w.lipStick, mischung: "multiply" },
     { bild: "skin_rouge", deckkraft: w.rouge, mischung: "multiply" },
@@ -118,17 +119,17 @@ export function makeup(w: Werte): Ebene[] {
 }
 
 export const ohneMakeup = (w: Werte): Werte =>
-  ({ ...w, skinFreckles: 0, skinMoles: 0, skinScar: 0, eyeShadow: 0, lipStick: 0, rouge: 0 });
+  ({ ...w, eyeShadow: 0, lipStick: 0, rouge: 0 });
 
 /** Bis zur Stufe „kurz“ gelten Barthaare als Stoppeln. */
 const KURZER_BART = 0.5;
 
 /**
- * Dasselbe Gesicht ohne Stoppeln, für die Kanten. Aus einzelnen Stoppeln würde das Bildmodell dort dunkle Krümel machen.
+ * Dasselbe Gesicht ohne Stoppeln und Hautflecken, für die Kanten. Daraus würde das Bildmodell dort dunkle Krümel machen.
  * Längere Bärte bleiben, denn ohne ihre Kanten scheint das Kinn durch.
  */
-export const ohneStoppeln = (w: Werte): Werte =>
-  ({ ...w, beardLength: w.beardLength < KURZER_BART ? 0 : w.beardLength });
+export const fuerKanten = (w: Werte): Werte =>
+  ({ ...w, skinFreckles: 0, skinMoles: 0, skinScar: 0, beardLength: w.beardLength < KURZER_BART ? 0 : w.beardLength });
 
 /** Haarfarbe mit grauem Anteil darüber. */
 const haarfarbe = (w: Werte): Ebene[] =>
@@ -180,7 +181,7 @@ export function ebenen(teil: Teil, w: Werte): Ebene[] {
       mal(`eyebrows_${HAARE[f]}_${dichten[dichte]}`, a * (1 - dichteanteil));
       mal(`eyebrows_${HAARE[f]}_${dichten[dichte + 1]}`, a * dichteanteil);
     }
-    alle.push(...makeup(w));
+    alle.push(...hautflecken(w), ...makeup(w));
   } else if (teil === "lashes") {
     alle.push({ bild: "lashes_female", deckkraft: 1 - w.faceGender, mischung: "copy" });
     normal("lashes_male", w.faceGender);

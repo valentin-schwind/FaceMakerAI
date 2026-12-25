@@ -13,7 +13,7 @@ function aufbau(dauer = 0.3) {
       u.gesendet.push(u.wert);
       return { auftrag: { bild: u.wert, tiefe: "", haare: "", stoff: "", werte: {}, seed: 1 }, stand: { werte: {} } };
     },
-    zeige: (b) => gezeigt.push(b.type),
+    zeige: (b) => void gezeigt.push(b.type),
     melde: (z) => zustaende.push(z),
     hole: (async (pfad: string) =>
       pfad === "api/status"

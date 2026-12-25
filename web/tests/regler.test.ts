@@ -4,7 +4,7 @@ import { ANORDNUNG } from "../src/bedienfeld";
 import { HILFE } from "../src/hilfe";
 import { Bart, bartVon, waechst } from "../src/bart";
 import { Frisur, frisurVon } from "../src/frisur";
-import { ebenen, gewichte, HERKUNFT, KOERPER, ohneMakeup, ohneStoppeln, TEILE, TEXTUREN } from "../src/gesicht";
+import { ebenen, gewichte, HERKUNFT, KOERPER, ohneMakeup, fuerKanten, TEILE, TEXTUREN } from "../src/gesicht";
 import { baueNetze } from "../src/modelle";
 import { alsLink, ausLink, pruefeWerte, REGLER, standardwerte, zufallswerte, zwischenStufen, type Werte } from "../src/regler";
 
@@ -79,7 +79,7 @@ describe("Regler", () => {
   });
 
   it("lassen für die Kanten nur Stoppeln weg", () => {
-    const laenge = (beardLength: number) => ohneStoppeln({ ...standardwerte(), beardLength }).beardLength;
+    const laenge = (beardLength: number) => fuerKanten({ ...standardwerte(), beardLength }).beardLength;
     expect([0, 0.25, 0.49, 0.5, 1].map(laenge)).toEqual([0, 0, 0, 0.5, 1]);
   });
 

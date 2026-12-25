@@ -2,7 +2,8 @@
 
 Mund: Das Modell zieht sehr schmale und sehr breite Münder zum üblichen Mund zurück. Deshalb bekommt es eine
 Vorlage mit üblicher Breite, und danach werden die Lippen weich auf ihren Platz im Rendering verschoben.
-Haare: Neben dunkler Haut hellt das Modell Haare stark auf. Sie werden auf die Farbe des Renderings begrenzt.
+Umriss: Echte Haare enden nicht dort, wo die Strähnen des 3D-Modells enden. Der Kopf wird deshalb aus dem fertigen Bild
+freigestellt.
 
 Herleitung und Messwerte: experimente/regler-test auf dem Branch des Regler-Tests.
 """
@@ -154,24 +155,61 @@ def stoff(ki: Image.Image, rendering: Image.Image, maske: Image.Image) -> Image.
     return _uebernimm(vorher, vorher + versatz, deckung)
 
 
-def haare(ki: Image.Image, rendering: Image.Image, maske: Image.Image, dunkle_haut: float, farbton: float = 0) -> Image.Image:
-    """Haare werden im Mittel nie heller als im Rendering.
+def ton(ki: Image.Image, start: Image.Image, haut: np.ndarray, anteil: float = 0.7) -> Image.Image:
+    """Bringt die Haut im Großen auf Helligkeit und Farbe des Startbilds. Einzelheiten bleiben, wie sie sind.
 
-    Je dunkler die Haut (`dunkle_haut` von 0 bis 1), desto mehr übernehmen sie auch dessen Farbton und Kontrast.
-    Sonst wirken sie durch helle Strähnen blond. Bei heller Haut trifft das Bildmodell den Ton selbst besser. `farbton` ist
-    der Anteil, den sie mindestens vom Farbton des Renderings übernehmen.
+    So passt die Seite zum Bild von vorn, das im Startbild auf dem Kopf liegt.
     """
-    deckung = np.array(maske.convert("L")).astype(np.float32) / 255
-    sicher = deckung > 0.9
-    if sicher.sum() < 200:
-        return ki
-    vorher = _lab(ki)
-    vorbild, eigene = _lab(rendering)[sicher], vorher[sicher]
-    ist, mitte = eigene.mean(0), eigene.mean(0)
-    mitte[0] = min(ist[0], vorbild[:, 0].mean())
-    mitte[1:] += max(dunkle_haut, farbton) * (vorbild.mean(0) - ist)[1:]
-    kontrast = np.minimum(1, vorbild.std(0) / np.maximum(eigene.std(0), 1e-3))
-    kontrast = 1 + dunkle_haut * (kontrast - 1)
-    kontrast[0] *= mitte[0] / max(ist[0], 1e-3)
-    nachher = mitte + (vorher - ist) * kontrast
-    return _uebernimm(vorher, nachher, deckung)
+    neu, alt = (np.array(b.convert("RGB")).astype(np.float32) for b in (ki, start))
+    versatz = _verwischt(alt - neu, haut, 0.07 * ki.width) * cv2.GaussianBlur(haut, (0, 0), 2)[..., None]
+    return Image.fromarray(np.clip(neu + anteil * versatz, 0, 255).round().astype(np.uint8))
+
+
+def _verwischt(bild: np.ndarray, gewicht: np.ndarray, radius: float) -> np.ndarray:
+    """Mittel der Umgebung, nur aus den Punkten mit Gewicht."""
+    summe = cv2.GaussianBlur(bild * gewicht[..., None], (0, 0), radius)
+    return summe / np.maximum(cv2.GaussianBlur(gewicht, (0, 0), radius), 1e-5)[..., None]
+
+
+def freistellen(ki: Image.Image, tiefe: Image.Image, haare: np.ndarray | None = None) -> Image.Image:
+    """Trennt den Kopf vom einfarbigen Hintergrund, mit weichen Rändern für einzelne Haare.
+
+    Die Tiefenkarte sagt ungefähr, wo der Kopf ist. Am Umriss entscheidet das Bild selbst: Jeder Punkt ist dort eine
+    Mischung aus dem Hintergrund und der Farbe des Kopfs daneben. Weiter draußen darf nur neben `haare` etwas stehen.
+    """
+    bild = np.array(ki.convert("RGB")).astype(np.float32) / 255
+    h, b = bild.shape[:2]
+    kopf = (np.array(tiefe.convert("L")) > 2).astype(np.uint8)
+
+    def scheibe(radius: float) -> np.ndarray:
+        r = max(1, round(radius * b / 896))
+        return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+
+    innen = cv2.erode(kopf, scheibe(12), borderValue=1)
+    band = cv2.dilate(kopf, scheibe(8))
+    if haare is not None:
+        band = np.maximum(band, cv2.dilate((haare > 0.5).astype(np.uint8), scheibe(45)))
+    # Der Hintergrund ist nie ganz gleichmäßig, ein sanfter Verlauf je Farbe genügt aber.
+    y, x = np.mgrid[-1:1:h * 1j, -1:1:b * 1j].astype(np.float32)
+    formen = np.stack([np.ones_like(x), x, y, x * y, x * x, y * y], -1)
+    frei = next((f for f in (cv2.dilate(kopf, scheibe(r)) == 0 for r in (45, 15)) if f.mean() > 0.02), None)
+    if frei is None:
+        return Image.merge("RGBA", (*ki.convert("RGB").split(), Image.fromarray(kopf * 255)))
+    verlauf, *_ = np.linalg.lstsq(formen[frei][::7], bild[frei][::7], rcond=None)
+    grund = np.clip(formen @ verlauf, 0, 1).astype(np.float32)
+
+    kern = innen.astype(np.float32)
+    nah = np.clip(cv2.GaussianBlur(kern, (0, 0), 10) * 20, 0, 1)[..., None]
+    farbe = _verwischt(bild, kern, 10) * nah + _verwischt(bild, kern, 45) * (1 - nah)
+    abstand = farbe - grund
+    laenge = (abstand ** 2).sum(-1)
+    deckung = np.clip(((bild - grund) * abstand).sum(-1) / np.maximum(laenge, 1e-4), 0, 1)
+    # Sind Kopf und Hintergrund fast gleich hell, hilft nur der Umriss der Tiefenkarte.
+    sicher = np.clip((np.sqrt(laenge) - 0.04) / 0.08, 0, 1)
+    deckung = deckung * sicher + cv2.GaussianBlur(kopf.astype(np.float32), (0, 0), 1.5) * (1 - sicher)
+    deckung = np.clip((deckung - 0.2) / 0.65, 0, 1)
+    deckung = np.where(innen > 0, 1, deckung * cv2.GaussianBlur(band.astype(np.float32), (0, 0), 3))
+    rein = np.clip((bild - (1 - deckung[..., None]) * grund) / np.maximum(deckung, 0.2)[..., None], 0, 1)
+    anteil = np.clip(deckung * 2, 0, 1)[..., None]  # wo kaum etwas ist, gilt die Farbe daneben
+    rein = rein * anteil + farbe * (1 - anteil)
+    return Image.fromarray((np.dstack([rein, deckung]) * 255).round().astype(np.uint8), "RGBA")

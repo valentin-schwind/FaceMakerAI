@@ -14,6 +14,10 @@ export interface Vorlage {
   stoff: string;
   /** Das Bild ohne Stoppeln, falls es welche gibt. Daraus entstehen die Kanten. */
   linien?: string;
+  /** Sommersprossen, Muttermale und Narbe auf Weiß, falls es welche gibt. */
+  flecken?: string;
+  /** Der gedrehte Kopf, auf dem schon das KI-Gesicht von vorn liegt. */
+  seite?: boolean;
   werte: Record<string, number>;
   seed: number;
 }
@@ -32,17 +36,29 @@ export interface Status {
   dauer: number | null;
 }
 
+interface Fertiges {
+  bild: Blob;
+  stand: Stand;
+  seiten: Map<number, Blob>;
+}
+
 interface Umgebung {
   /** Schlüssel des gewünschten Bildes. Gleicher Schlüssel, gleiches Bild. */
   schluessel(): string;
   vorlage(): { auftrag: Vorlage; stand: Stand };
   /** `stand` gehört zu diesem Bild, auch wenn die Regler inzwischen weiter sind. */
-  zeige(bild: Blob, stand: Stand): void;
+  zeige(bild: Blob, stand: Stand): void | Promise<void>;
+  /** Welche Seiten noch gebraucht werden, die wichtigste zuerst. Sie kommen erst dran, wenn die Regler ruhen. */
+  seiten?(): number[];
+  vorlageSeite?(seite: number, stand: Stand): Vorlage;
+  zeigeSeite?(seite: number, bild: Blob): void | Promise<void>;
   melde(zustand: Zustand, status: Status | null): void;
   hole?: typeof fetch;
 }
 
 const SPEICHER = 40;
+/** Millisekunden ohne Änderung, bevor die Seiten dran sind. */
+const RUHE = 500;
 const LANGSAM = 2.5; // Sekunden: Ab hier erst rechnen, wenn die Regler zur Ruhe kommen.
 
 export class KiGesicht {
@@ -50,7 +66,7 @@ export class KiGesicht {
   private arbeitet = false;
   private gezeigt = "";
   private zeitgeber: ReturnType<typeof setTimeout> | undefined;
-  private readonly fertige = new Map<string, { bild: Blob; stand: Stand }>();
+  private readonly fertige = new Map<string, Fertiges>();
   private readonly hole: typeof fetch;
 
   constructor(private readonly u: Umgebung) {
@@ -98,10 +114,47 @@ export class KiGesicht {
     this.zeitgeber = setTimeout(() => void this.rechne(), warten);
   }
 
-  private zeige(schluessel: string, { bild, stand }: { bild: Blob; stand: Stand }): void {
-    if (this.gezeigt !== schluessel) this.u.zeige(bild, stand);
+  private zeige(schluessel: string, fertig: Fertiges): void {
+    const neu = this.gezeigt !== schluessel;
     this.gezeigt = schluessel;
-    this.u.melde(schluessel === this.u.schluessel() ? "aktuell" : "rechnet", this.status);
+    const gezeigt = neu ? this.u.zeige(fertig.bild, fertig.stand) : undefined;
+    const aktuell = schluessel === this.u.schluessel();
+    this.u.melde(aktuell ? "aktuell" : "rechnet", this.status);
+    if (!aktuell || !this.u.seiten) return;
+    clearTimeout(this.zeitgeber);
+    this.zeitgeber = setTimeout(async () => {
+      await gezeigt; // die Seiten bauen auf dem Bild von vorn auf
+      void this.rechneSeiten(schluessel, fertig, neu);
+    }, fertig.seiten.size ? 0 : RUHE);
+  }
+
+  /** Rechnet die Seiten zum gezeigten Bild und hört auf, sobald sich etwas ändert. */
+  private async rechneSeiten(schluessel: string, fertig: Fertiges, neu: boolean): Promise<void> {
+    const gilt = () => schluessel === this.u.schluessel() && schluessel === this.gezeigt;
+    if (neu) for (const [seite, bild] of fertig.seiten) if (gilt()) await this.u.zeigeSeite!(seite, bild);
+    while (gilt() && !this.arbeitet) {
+      const seite = this.u.seiten!().find((s) => !fertig.seiten.has(s));
+      if (seite === undefined) return;
+      this.arbeitet = true;
+      let bild: Blob | null = null;
+      try {
+        const antwort = await this.sende(this.u.vorlageSeite!(seite, fertig.stand));
+        if (antwort.ok) bild = await antwort.blob();
+      } catch { /* dann bleibt das Bild von vorn, beim nächsten Gesicht meldet sich der Fehler */ }
+      this.arbeitet = false;
+      if (bild) fertig.seiten.set(seite, bild);
+      if (!gilt()) this.geaendert();
+      else if (!bild) return;
+      else await this.u.zeigeSeite!(seite, bild);
+    }
+  }
+
+  private sende(auftrag: Vorlage): Promise<Response> {
+    return this.hole("api/gesicht", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(auftrag),
+    });
   }
 
   private async rechne(): Promise<void> {
@@ -110,13 +163,9 @@ export class KiGesicht {
     const { auftrag, stand } = this.u.vorlage();
     let antwort: Response | null = null;
     try {
-      antwort = await this.hole("api/gesicht", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(auftrag),
-      });
+      antwort = await this.sende(auftrag);
       if (!antwort.ok) throw new Error(String(antwort.status));
-      const fertig = { bild: await antwort.blob(), stand };
+      const fertig: Fertiges = { bild: await antwort.blob(), stand, seiten: new Map() };
       const dauer = Number(antwort.headers.get("X-Dauer"));
       if (this.status && dauer) this.status.dauer = dauer;
       this.fertige.set(schluessel, fertig);

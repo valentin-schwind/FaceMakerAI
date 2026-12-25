@@ -15,7 +15,7 @@ from bildmodell import AUGEN, GESCHLECHT, HAARE, HAUT, LAENGEN, abschnitte, besc
 class Attrappe:
     name = "Attrappe"
 
-    def erzeuge(self, bild, tiefe, werte, seed, haare, stoff, linien):
+    def erzeuge(self, bild, tiefe, werte, seed, haare, stoff, linien, flecken, seite):
         self.letzte = (bild.size, tiefe.size, werte, seed)
         return bild
 
@@ -53,7 +53,7 @@ def test_erzeugt_ein_bild_und_liefert_die_seite(aufbau):
 
 
 @pytest.mark.parametrize("aenderung", [
-    {"bild": "kein Bild"}, {"tiefe": als_text(1025)}, {"haare": "kein Bild"}, {"stoff": "kein Bild"}, {"linien": "kein Bild"}, {"werte": {"noseWidth": 2}}, {"seed": -1},
+    {"bild": "kein Bild"}, {"tiefe": als_text(1409)}, {"haare": "kein Bild"}, {"stoff": "kein Bild"}, {"linien": "kein Bild"}, {"werte": {"noseWidth": 2}}, {"seed": -1},
 ])
 def test_weist_unbrauchbares_ab(aufbau, aenderung):
     auftrag = {"bild": als_text(), "tiefe": als_text(), "werte": {}, "seed": 1} | aenderung

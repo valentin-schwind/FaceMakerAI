@@ -4,12 +4,12 @@ import { ohneMakeup } from "./gesicht";
 import { HILFE, reglerTitel } from "./hilfe";
 import { KiGesicht, type Stand, type Status, type Zustand } from "./ki";
 import { alsLink, ausLink, pruefeWerte, REGLER_NACH_NAME, standardwerte, zufallswerte, type Blick, type Gruppe, type Werte } from "./regler";
-import { begrenze, FRONTAL, Gesichtsszene, GRENZE, type Licht } from "./szene";
+import { begrenze, FRONTAL, Gesichtsszene, GRENZE, SEITEN, type Licht } from "./szene";
 import { aktuelleSprache, istSchluessel, setzeSprache, text, type Schluessel } from "./texte";
 import { Verlauf } from "./verlauf";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const HINTERGRUND = 0x9a9a9a;
+const HINTERGRUND = 0x383838;
 
 let werte: Werte = ausLink(location.hash.slice(1)) ?? standardwerte();
 let seed = 7;
@@ -124,24 +124,41 @@ async function starte(): Promise<void> {
   }
 
   let kiNummer = 0;
+  const kiSeiten: (ImageBitmap | undefined)[] = [];
   /** Das ganze KI-Porträt mit Hintergrund, zum Sichern. Auf dem 3D-Modell liegt eine freigestellte Kopie. */
   const kiFlaeche = document.createElement("canvas").getContext("2d")!;
-  const kiAuflage = document.createElement("canvas").getContext("2d")!;
   const schminke = (w: Werte) => ({
     eyeColor: w.eyeColor, eyeShadow: w.eyeShadow, lipStick: w.lipStick, rouge: w.rouge,
-    skinFreckles: w.skinFreckles, skinMoles: w.skinMoles, skinScar: w.skinScar,
   });
   let geschminkt = "";
+  /** Das KI-Bild mit den jetzigen Farben von Augen und Make-up. */
+  const geschminktes = (bild: ImageBitmap, form: Werte, blick: Blick) => {
+    const f = document.createElement("canvas").getContext("2d")!;
+    [f.canvas.width, f.canvas.height] = [bild.width, bild.height];
+    f.drawImage(bild, 0, 0);
+    szene.faerbe(f, form, werte, blick);
+    return f;
+  };
+  const zeichneSeite = (seite: number) => {
+    const bild = kiSeiten[seite];
+    if (!bild || !kiBild) return;
+    const form = kiBild.stand.werte;
+    const f = geschminktes(bild, form, SEITEN[seite]);
+    szene.blendeRandAus(f, form);
+    szene.projiziereSeite(seite, f.canvas, { ...form, ...schminke(werte) });
+  };
   const zeichneKi = () => {
     if (!kiBild) return;
     const { bild, stand } = kiBild;
-    for (const { canvas } of [kiFlaeche, kiAuflage]) [canvas.width, canvas.height] = [bild.width, bild.height];
-    kiFlaeche.drawImage(bild, 0, 0);
-    szene.faerbe(kiFlaeche, stand.werte, werte, FRONTAL);
-    kiAuflage.drawImage(kiFlaeche.canvas, 0, 0);
-    szene.zeichneWimpern(kiFlaeche, stand.werte, FRONTAL);
-    szene.stelleFrei(kiAuflage, stand.werte, FRONTAL);
-    szene.projiziere(kiAuflage.canvas, { ...stand.werte, ...schminke(werte) });
+    const f = geschminktes(bild, stand.werte, FRONTAL);
+    const { canvas } = kiFlaeche;
+    [canvas.width, canvas.height] = [bild.width, bild.height];
+    kiFlaeche.fillStyle = `#${HINTERGRUND.toString(16)}`;
+    kiFlaeche.fillRect(0, 0, bild.width, bild.height);
+    kiFlaeche.drawImage(f.canvas, 0, 0);
+    szene.blendeRandAus(f, stand.werte);
+    szene.projiziere(f.canvas, { ...stand.werte, ...schminke(werte) });
+    SEITEN.forEach((_, seite) => zeichneSeite(seite));
     szene.zeigeProjektion(zeigtKi);
     geschminkt = JSON.stringify(schminke(werte));
   };
@@ -150,7 +167,7 @@ async function starte(): Promise<void> {
   const ki = new KiGesicht({
     schluessel: () => `${alsLink(ohneMakeup(werte))} ${seed}`,
     vorlage: () => ({
-      auftrag: { ...szene.vorlage(512, werte, FRONTAL, HINTERGRUND), werte, seed },
+      auftrag: { ...szene.vorlage(896, werte, FRONTAL, HINTERGRUND), werte, seed },
       stand: { werte },
     }),
     zeige: async (blob, stand) => {
@@ -159,7 +176,21 @@ async function starte(): Promise<void> {
       if (nummer !== kiNummer) return; // inzwischen kam ein neueres
       kiBild?.bild.close();
       kiBild = { bild, stand };
+      for (const seite of kiSeiten.splice(0)) seite?.close();
       zeichneKi();
+    },
+    // Zuerst die Seite, zu der die Kamera schon schaut.
+    seiten: () => (eigenerBlick.drehung < 0 ? [0, 1] : [1, 0]),
+    vorlageSeite: (seite, stand) => ({
+      ...szene.vorlageSeite(896, stand.werte as Werte, seite, HINTERGRUND), werte: stand.werte, seed, seite: true,
+    }),
+    zeigeSeite: async (seite, blob) => {
+      const nummer = kiNummer;
+      const bild = await createImageBitmap(blob);
+      if (nummer !== kiNummer) return bild.close();
+      kiSeiten[seite]?.close();
+      kiSeiten[seite] = bild;
+      zeichneSeite(seite);
     },
     melde: (zustand, status) => {
       kiZustand = [zustand, status];
