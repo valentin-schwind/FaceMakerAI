@@ -261,13 +261,14 @@ class Bildmodell:
         def lies(b: Image.Image, art: str) -> Image.Image:
             return b.convert(art).resize(groesse, Image.Resampling.LANCZOS)
 
-        rendering, tiefe = lies(bild, "RGB"), lies(tiefe, "RGB")
+        rendering, umriss = lies(bild, "RGB"), lies(tiefe, "RGB")
         linien = lies(linien, "RGB") if linien is not None else rendering
         maske = np.array(lies(haare, "L")).astype(np.float32) / 255 if haare is not None else None
-        # Die Strähnen des Renderings sind dicker als Haare. Offenes Haar soll nur Umriss und Farbe von ihnen haben, Locken
-        # auch ihren Verlauf.
+        # Die Strähnen des Renderings sind dicker als Haare. Offenes Haar soll nur Farbe und Verlauf von ihnen haben und
+        # Locken auch ihre Form. Seinen genauen Umriss zeichnet das Modell, sonst sitzt es wie eine Perücke.
         offen = maske if werte.get("hairLength", 0) > 0 else None
-        start = rendering if offen is None or seite else verwische(rendering, offen, 2.5 * (1 - werte.get("hairWaves", 0)))
+        start = rendering if offen is None or seite else verwische(rendering, offen, min(1.0, 2.5 * (1 - werte.get("hairWaves", 0))))
+        tiefe = umriss if offen is None else verwische(umriss, cv2.dilate(offen, np.ones((15, 15))), 14)
         punkte = None if seite else self._landmarken(rendering)
         if punkte is not None:
             start, tiefe, linien = angleichen.ueblicher_mund([start, tiefe, linien], punkte)
@@ -279,7 +280,7 @@ class Bildmodell:
         def zwischen(paar: tuple[float, float], anteil: float) -> float:
             return paar[0] + (paar[1] - paar[0]) * anteil
 
-        vorgaben = [tiefe, kantenbild(linien, offen, maske, tief, max(0.0, werte.get("hairWaves", 0) - 0.5))]
+        vorgaben = [tiefe, kantenbild(linien, offen, maske, tief, max(0.15, werte.get("hairWaves", 0) - 0.5))]
 
         def male(anfang: Image.Image, staerke: float, schritte: int) -> Image.Image:
             self.pipe.scheduler.beginn = staerke
@@ -302,7 +303,7 @@ class Bildmodell:
         staerke = min(staerke, zwischen((staerke, e.staerke_extrem), extrem))
         ki = male(start, staerke, e.schritte_seite if seite else e.schritte)
         if seite:
-            haut = (np.array(tiefe.convert("L")) > 2).astype(np.float32)
+            haut = (np.array(umriss.convert("L")) > 2).astype(np.float32)
             for andere in (maske, np.array(lies(stoff, "L")).astype(np.float32) / 255 if stoff is not None else None):
                 haut = haut if andere is None else haut * (1 - andere)
             ki = angleichen.ton(ki, start, haut)
@@ -324,4 +325,4 @@ class Bildmodell:
             ki = angleichen.stoff(ki, rendering, lies(stoff, "RGB"))
         if offen is not None and not seite:  # die Seiten richten sich schon nach dem Bild von vorn
             ki = angleichen.haarfarbe(ki, rendering, offen)
-        return angleichen.freistellen(ki, tiefe, maske)
+        return angleichen.freistellen(ki, umriss, maske)

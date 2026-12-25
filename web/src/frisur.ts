@@ -15,7 +15,7 @@ const LEITEN = 170;
 /** Punkte je Strähne, an jedem stehen zwei Ecken nebeneinander. Der Shader zählt sie ab. */
 export const PUNKTE = 60;
 /** So viele Punkte braucht eine Locke, mit weniger wird sie eckig wie Kreppeisen. */
-const JE_LOCKE = 10;
+const JE_LOCKE = 12;
 const SCHRITT = 0.06;
 const SCHRITTE = 54;
 const SCHEITEL = 0.1;
@@ -367,6 +367,7 @@ export class Frisur {
     const weg = new Float32Array((SCHRITTE + 1) * 3);
     const alt = [0, 0, 0];
     const fuelle = Math.min(1, laenge * 3);
+    const kurz = 1 - weich(0.25, 0.5, laenge); // liegt an den Seiten an und ist nach hinten gekämmt
 
     this.wurzeln.forEach((w, nr) => {
       const p = [0, 0, 0];
@@ -377,21 +378,26 @@ export class Frisur {
         // Kurzes Haar ist oben länger als an Seiten und Nacken, bei langem zählt nur, wo es endet.
         const oben = weich(0.15, 0.55, p[1]);
         const hoechstens = laengste * (0.8 + 0.3 * w.z[1]) * (1 - 0.65 * (1 - oben) * (1 - weich(0.25, 0.45, laenge)));
-        const unten = ende + 0.15 * (w.z[1] - 0.5);
+        // Vorn und an den Seiten ist langes Haar gestuft, sonst endet es wie abgeschnitten.
+        const unten = ende + 0.28 * laenge * (w.z[1] - 0.35) + 0.3 * laenge * weich(-0.35, 0.05, p[2]) * w.z[3]
+          + 0.12 * laenge * (this.wurzeln[w.leit].z[0] - 0.5);
         const { seite } = w;
-        const flacher = (1 - 0.5 * weich(0.45, 0.65, p[1])) * fuelle;
+        const flacher = (1 - 0.72 * weich(0.3, 0.6, p[1])) * fuelle * (1 - 0.7 * kurz * (1 - oben));
         const lage = 0.012 + flacher * (0.14 * volumen * w.z[0] + 0.16 * Math.max(0, volumen - 0.5));
         const vonHinten = weich(-0.5, -0.8, p[2]);
         const nacken = p[2] < -0.35;
+        const schwung = 0.05 + 0.13 * this.wurzeln[w.leit].z[2];
         let schulter = 0;
-        // Vorn geht das Haar erst ein Stück nach hinten, sonst fiele es ins Gesicht.
-        const r = [seite * (1 - 0.9 * vonHinten), 0.35 * oben - vonHinten, -0.5 - 0.5 * weich(-0.2, 0.05, p[2])];
+        // Vorn geht das Haar ein Stück nach hinten und fällt dann über die Schläfen.
+        const r = [seite * (1 - 0.9 * vonHinten), 0.12 * oben - vonHinten, -0.5 - 0.1 * weich(-0.2, 0.05, p[2]) - 0.8 * kurz * (1 - oben)];
         while (anzahl < SCHRITTE && gegangen < hoechstens && !(p[1] < unten && anzahl > 1)) {
           const zug = weich(0.2, 0.42, Math.abs(p[0])) + weich(0.35, 0.0, p[1]) + weich(-0.55, -0.85, p[2]);
           const fall = 0.06 + 0.5 * Math.min(1, zug);
           const kamm = 0.22 * (1 - Math.min(1, zug)) * (1 - vonHinten);
           r[0] += kamm * seite;
           r[1] -= fall;
+          // Unter der Wange schwingt es zum Hals hin, jede Partie anders. Gerade herab hinge es wie ein Vorhang.
+          r[0] -= seite * schwung * weich(0, -0.35, p[1]) * weich(-1.1, -0.7, p[1]);
           r[2] -= kamm * 0.35;
           const l = Math.sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
           const schritt = Math.min(SCHRITT, hoechstens - gegangen);
@@ -399,7 +405,7 @@ export class Frisur {
             alt[k] = p[k];
             p[k] += (r[k] / l) * schritt;
           }
-          this.halteDraussen(p, alt, lage * weich(0, 0.2, gegangen + schritt), seite, w.z[2]);
+          this.halteDraussen(p, alt, lage * weich(0, 0.2, gegangen + schritt), seite, w.z[2], kurz);
           if (p[1] < -0.3) {
             schulter ||= p[2] > -0.6 && !(nacken && Math.abs(p[0]) < 0.36) ? 1 : -1;
             this.weicheAus(p, schulter > 0, 0.02 + lage);
@@ -424,7 +430,7 @@ export class Frisur {
   }
 
   /** Schiebt einen Punkt aus Kopf, Rumpf und Gesicht heraus. */
-  private halteDraussen(p: number[], alt: number[], lage: number, seite: number, versatz: number): void {
+  private halteDraussen(p: number[], alt: number[], lage: number, seite: number, versatz: number, kurz: number): void {
     if (p[1] > -0.62) {
       const x = p[0] - MITTE[0];
       const y = p[1] - MITTE[1];
@@ -432,12 +438,12 @@ export class Frisur {
       const r = Math.sqrt(x * x + y * y + z * z);
       const soll = this.kopfradius(x, y, z, r) + 0.008 + lage;
       // Oben schmiegt sich das Haar an, weiter unten hängt es frei.
-      const ziel = r < soll ? soll : r + (soll - r) * 0.6 * weich(0.1, 0.4, p[1]);
+      const ziel = r < soll ? soll : r + (soll - r) * Math.max(0.6 * weich(0.1, 0.4, p[1]), 0.9 * kurz);
       for (let k = 0; k < 3; k++) p[k] = MITTE[k] + ((p[k] - MITTE[k]) * ziel) / r;
     }
-    // Das Gesicht bleibt frei: Neben Augen, Wangen und Kiefer hängt das Haar außen vorbei.
+    // Das Gesicht bleibt frei: Das Haar rahmt es ein und fällt vor den Ohren herab, einzelne Strähnen auch weiter innen.
     if (p[2] > -0.24 && p[1] < 0.42) {
-      const frei = (0.43 - 0.09 * weich(-0.05, -0.55, p[1]) - 0.12 * weich(-0.55, -0.95, p[1]) + 0.05 * versatz) * weich(0.42, 0.3, p[1]);
+      const frei = (0.34 - 0.05 * weich(-0.05, -0.55, p[1]) - 0.05 * weich(-0.55, -0.95, p[1]) + 0.09 * versatz * (1 - kurz)) * weich(0.42, 0.3, p[1]);
       if (p[0] * seite < frei) p[0] = seite * Math.min(frei, Math.abs(alt[0]) + 0.05);
     }
   }
@@ -459,14 +465,14 @@ export class Frisur {
     const { position, normal, haar } = form;
     const locken = weich(0.5, 1, wellen); // ab der Mitte werden aus Wellen Locken, die zusammenhalten
     const buendel = Math.min(0.85 + 0.07 * locken, 0.8 * straehnen + wellen * (0.25 + 0.4 * straehnen) + 0.45 * locken);
-    const ausschlag = 0.075 * Math.pow(wellen, 0.8) * (1 + 0.35 * locken) * fuelle;
+    const ausschlag = (0.01 + 0.065 * Math.pow(wellen, 0.8)) * (1 + 0.35 * locken) * fuelle;
     const wellenlaenge = 0.62 - 0.24 * wellen;
     const linie = new Float32Array(PUNKTE * 3);
     const takt = (2 * Math.PI) / wellenlaenge;
     const locker = Float32Array.from({ length: PUNKTE }, (_, i) => buendel * weich(0.04, 0.9 - 0.5 * straehnen, i / (PUNKTE - 1)));
     const schmal = Float32Array.from({ length: PUNKTE }, (_, i) => {
       const t = i / (PUNKTE - 1);
-      return (0.45 + 0.55 * weich(0, 0.35, t)) * (1 - 0.55 * weich(0.75, 1, t));
+      return (0.45 + 0.55 * weich(0, 0.35, t)) * (1 - 0.8 * weich(0.6, 1, t));
     });
     // Läuft beim Ziehen eines Reglers für 300.000 Punkte je Bild. Deshalb einzelne Zahlen statt Listen und Hilfsfunktionen.
     for (let nr = 0; nr < STRAEHNEN; nr++) {
@@ -482,6 +488,7 @@ export class Frisur {
         for (let o = 3 * i; o < 3 * i + 3; o++) linie[o] = linien[von + o] + (linien[leit + o] - linien[von + o]) * zu;
       }
       const wellig = ausschlag > 0 && s > 0;
+      const drehsinn = this.wurzeln[w.leit].z[3] < 0.5 ? -1 : 1; // sonst sähen alle Locken gleich gewickelt aus
       const hub = ausschlag * (0.7 + 0.5 * w.z[2]);
       // Jede Locke dreht sich in ihrem eigenen Takt, sonst sähe das Haar nach Kreppeisen aus.
       const eigen = Math.min(takt * (1 + locken * 0.7 * (this.wurzeln[w.leit].z[1] - 0.35)), (2 * Math.PI * PUNKTE) / (JE_LOCKE * Math.max(s, 0.01)));
@@ -526,13 +533,14 @@ export class Frisur {
           const ort = (i / (PUNKTE - 1)) * s;
           const h = hub * weich(0.08, 0.6 - 0.3 * locken, ort);
           const sinus = h * Math.sin(w.phase + ort * eigen);
+          const seitlich = drehsinn * sinus;
           const kosinus = h * Math.cos(w.phase + ort * eigen);
           const vor = 0.55 * (h + kosinus);
-          x += qx * sinus + ax * vor;
-          y += qy * sinus + ay * vor;
-          z += qz * sinus + az * vor;
+          x += qx * seitlich + ax * vor;
+          y += qy * seitlich + ay * vor;
+          z += qz * seitlich + az * vor;
           // Die Welle dreht auch die Richtung, das ist die Ableitung der Auslenkung.
-          const quer = kosinus * eigen;
+          const quer = drehsinn * kosinus * eigen;
           const hoch = -0.55 * sinus * eigen;
           rx += qx * quer + ax * hoch;
           ry += qy * quer + ay * hoch;

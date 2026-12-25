@@ -193,7 +193,7 @@ vec3 kiVonDerSeite(sampler2D portraet, sampler2D tiefe, vec4 p, float zugewandt,
   #elif defined(HAAR) && !defined(BART)
     // Umgekehrt trifft manche Strähne im Bild auf Haut oder Stoff.
     vec3 zuHell = ki.rgb - modell;
-    float dicht = mix(0.05, 0.2, smoothstep(0.08, 0.4, modell.r)); // helles Haar glänzt stärker
+    float dicht = mix(0.05, 0.14, smoothstep(0.08, 0.4, modell.r)); // helles Haar glänzt stärker
     w *= 1.0 - AB_ANSATZ * smoothstep(dicht, dicht + 0.08, min(zuHell.r, min(zuHell.g, zuHell.b)));
   #endif
   w *= smoothstep(0.1, 0.5, zugewandt);
@@ -257,7 +257,7 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
       vec3 erwartet = min(modell * vorher / max(farbe, 0.02) * t, 1.0);
       vec3 zuHell = hell - erwartet;
       float lose = 1.0 - smoothstep(0.6, 0.95, texture2D(ton, vec2(ort.x, (clamp(ort.y, 0.01, 0.99) + 1.0) / 4.0)).a);
-      float dicht = mix(0.07, 0.25, smoothstep(0.08, 0.3, erwartet.r)); // helles Haar glänzt stärker
+      float dicht = mix(0.07, 0.16, smoothstep(0.08, 0.3, erwartet.r)); // helles Haar glänzt stärker
       // Haut ist warm, Hintergrund und Stoff sind es nicht. Die fallen auch bei Stoppeln weg, sonst säumen sie den Umriss.
       float pruefen = max(haarPruefen, 1.0 - smoothstep(0.1, 0.25, (hell.r - hell.b) / max(hell.r, 0.02))) * AB_ANSATZ;
       w *= 1.0 - pruefen * smoothstep(mix(dicht, 0.03, lose), mix(dicht + 0.1, 0.1, lose), min(zuHell.r, min(zuHell.g, zuHell.b)));
@@ -358,7 +358,7 @@ void main() {
     vec3 h = normalize(normalize((viewMatrix * vec4(hauptlicht, 0.0)).xyz) + v);
     float th = dot(normalize(vHaar.xyz), h);
     float streif = pow(sqrt(max(1.0 - th * th, 0.0)), 40.0) * max(dot(n, h), 0.0);
-    farbe = (farbe * (0.75 * matt + 2.0 * UMGEBUNG) + (0.22 * farbe + 0.003) * streif) * vHaar.w * vHaar.w * 1.35;
+    farbe = (farbe * (0.75 * matt + 2.0 * UMGEBUNG) + (0.22 * farbe + 0.012) * streif) * vHaar.w * vHaar.w * 1.35;
   #elif defined(HAUT)
     farbe = farbe * (matt + UMGEBUNG * FARBE) + spitze * textur.r;
   #elif defined(METALL)
@@ -435,7 +435,8 @@ void main() {
 export const TIEFE_FRAGMENT = /* glsl */ `
 varying float abstand;
 void main() {
-  gl_FragColor = vec4(vec3(clamp((1100.0 - abstand) / 135.0, 0.0, 1.0)), 1.0);
+  // Ganz hinten liegt langes Haar neben dem Hals. Schwarz hielte das Bildmodell für Hintergrund.
+  gl_FragColor = vec4(vec3(clamp((1100.0 - abstand) / 135.0, 0.05, 1.0)), 1.0);
 }`;
 
 /** Zum Vergleichen der Farben: rot ist Haar, grün Haut im Gesicht oder am Hals (`nurHals`), blau Stoff. */
