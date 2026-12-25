@@ -204,6 +204,8 @@ vec3 kiVonDerSeite(sampler2D portraet, sampler2D tiefe, vec4 p, float zugewandt,
     ki.rgb = mix(ki.rgb, kiOhneStriche(portraet, ort, 20.0 / vec2(textureSize(tiefe, 0)), ki.rgb), vHals.x);
     // Wo im Bild das Haar davor hängt, läuft es weich aus. Sonst stünde dessen Umriss als Naht vor dem Ohr.
     w *= smoothstep(0.5, 1.0, umher);
+    // Vom Hals zeigt es hinter langen Haaren oft nur ein kleines Stück, dessen Rand als gezackter Streifen auffiele.
+    if (vHals.x > 0.0) w *= mix(1.0, smoothstep(0.75, 1.0, kiUmher(tiefe, ort, p.w, 100.0)), vHals.x);
   #elif defined(HAAR) && !defined(BART)
     // Umgekehrt trifft manche Strähne im Bild auf Haut oder Stoff.
     vec3 zuHell = ki.rgb - modell;
