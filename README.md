@@ -1,6 +1,6 @@
 # FaceMakerAI
 
-Nachfolger von [FaceMaker](https://github.com/valentin-schwind/facemaker): Gesichter mit 53 Reglern gestalten,
+Nachfolger von [FaceMaker](https://github.com/valentin-schwind/facemaker): Gesichter mit 57 Reglern gestalten,
 als 3D-Modell und als realistisches KI-Gesicht zu denselben Werten.
 
 - **3D-Modell:** läuft komplett im Browser und reagiert sofort. Form und Aussehen entsprechen dem alten FaceMaker.
@@ -47,7 +47,7 @@ Anmeldung gibt es nicht.
 |---|---|
 | `web/src/regler.ts` | alle Regler als Daten: Namen, Enden, Formen, Kamerablick |
 | `web/src/gesicht.ts` | Reglerwerte zu Morphgewichten und Texturebenen |
-| `web/src/frisur.ts` | offenes Haar: Strähnen nach Länge und Wellen |
+| `web/src/frisur.ts` | offenes Haar: Strähnen nach Länge, Wellen und Krause |
 | `web/src/bart.ts` | Barthaare nach Länge, Form und Dichte |
 | `web/src/modelle.ts`, `shader.ts`, `szene.ts` | Verformung, Hautschattierung, Darstellung |
 | `web/src/ki.ts` | hält das KI-Gesicht auf dem Stand der Regler |
@@ -89,10 +89,17 @@ Die Kamera dreht sich höchstens 45 Grad zur Seite und 30 Grad nach oben und unt
 
 ### Wie die Frisur entsteht
 
-`web/src/frisur.ts` lässt 5.000 schmale Strähnen aus der Kopfhaut wachsen, kämmt sie von einem Seitenscheitel weg und
-lässt sie über Kopf und Schultern nach vorn oder hinten fallen. Das Gesicht bleibt frei. Haarlänge und Wellen stehen auch im Text für das
+`web/src/frisur.ts` lässt 5.000 schmale Strähnen aus der Kopfhaut wachsen, kämmt sie vom Scheitel weg und
+lässt sie über Kopf und Schultern nach vorn oder hinten fallen. Das Gesicht bleibt bis auf den Pony frei. Haarlänge, Wellen und Pony stehen auch im Text für das
 Bildmodell, Strähnen (Bündelung) und Volumen wirken über die Form, die Haarfarbe gilt für Kopfhaut und Strähnen. Steht die Haarlänge ganz links, ist das Haar wie im alten
-FaceMaker zurückgekämmt, und Wellen, Strähnen und Volumen haben keine Wirkung.
+FaceMaker zurückgekämmt, und die übrigen Formregler für das Haar haben keine Wirkung.
+
+Krauses Haar steht rund vom Kopf ab, die Haarlänge bestimmt dann die Größe des Afros. Damit er ganz ins Bild passt, geht
+der Ausschnitt der KI-Bilder dafür etwas weiter auf (`ausschnitt` in `web/src/szene.ts`). Pony und Scheitel wirken dann kaum noch.
+
+Das Bildmodell passt die Brauen gern den Haaren an. Der Server bringt sie danach auf die Farbe des 3D-Modells, gemessen an
+der Haut um sie herum (`brauenfarbe` in `server/angleichen.py`). Männern ohne Bart zeichnet das Modell gern Stoppeln, die nimmt der
+Server vor dem Nachzeichnen weg (`rasiere`).
 
 ### Alter, Haut, Bart und Herkunft
 
@@ -118,8 +125,8 @@ Bildmodell selbst mitbringt. Vor einer Studie sollten die Regler deshalb an echt
 
 ### Unterschiede zum alten FaceMaker
 
-- Das Fenster „Haare“ mit Haarlänge, Wellen, Strähnen und Volumen ist neu. Links und Dateien von früher gelten weiter, das Haar ist dort zurückgekämmt.
-- Neu sind auch die Fenster „Alter und Haut“, „Bart“ und „Herkunft“ sowie der Regler „Graue Haare“. Das Alter beginnt bei 20 Jahren,
+- Das Fenster „Haare“ mit Haarlänge, Wellen, Krause, Strähnen, Volumen, Pony und Scheitel ist neu. Links und Dateien von früher gelten weiter, das Haar ist dort zurückgekämmt.
+- Neu sind auch die Fenster „Alter und Haut“, „Bart“ und „Herkunft“ sowie die Regler „Graue Haare“ und „Brauenlänge“. Das Alter beginnt bei 20 Jahren,
   30 Jahre entspricht dem bisherigen Gesicht. Gruppen lassen sich am Titel auf- und zuklappen.
 - Die Schattierung folgt der Verformung. Früher blieb sie bei jeder Form die des Durchschnittsgesichts.
 - Haarfarben gehen ohne durchscheinende Haut ineinander über.

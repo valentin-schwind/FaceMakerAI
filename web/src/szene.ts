@@ -7,7 +7,7 @@ import {
 } from "three";
 import { Bart, bartVon, waechst } from "./bart";
 import { HAARFORM, KOERPER, TEILE, TEXTUREN, ebenen, gewichte, iris, istHaar, fuerKanten, hautflecken, makeup, ohneMakeup, type Ebene, type Teil } from "./gesicht";
-import { PUNKTE, Frisur, frisurVon } from "./frisur";
+import { afroweite, PUNKTE, Frisur, frisurVon } from "./frisur";
 import { baueNetze, merkeForm, type Netze } from "./modelle";
 import { REGLER, type Blick, type Gruppe, type Werte } from "./regler";
 import { FRAGMENT, KULISSE_FRAGMENT, KULISSE_VERTEX, MASKE_FRAGMENT, MASKE_VERTEX, TIEFE_FRAGMENT, TIEFE_VERTEX, VERTEX } from "./shader";
@@ -22,9 +22,24 @@ export const FRONTAL: Blick = { drehung: 0, neigung: 0, bildwinkel: 7.4, hoehe: 
 export const GRENZE = { drehung: 45, neigung: 30 };
 /** Dafür gibt es eigene KI-Bilder: links und rechts ganz gedreht. */
 export const SEITEN: Blick[] = [-1, 1].map((x) => ({ ...FRONTAL, drehung: x * GRENZE.drehung }));
+/** Der Ausschnitt der Porträts eines Gesichts, von vorn oder von einer Seite. Für einen großen Afro geht er weiter auf. */
+export function ausschnitt(w: Werte, blick: Blick = FRONTAL): Blick {
+  const ab = afroweite(w);
+  const halb = Math.tan((FRONTAL.bildwinkel * RAD) / 2) * (ABSTAND / GROESSE);
+  const auf = Math.max(1, (0.5 + ab) / halb);
+  if (!ab || (auf === 1 && ab < 0.03)) return blick;
+  return {
+    ...blick,
+    bildwinkel: (2 * Math.atan((halb * auf * GROESSE) / ABSTAND)) / RAD,
+    hoehe: Math.max(FRONTAL.hoehe, GROESSE * (0.79 + ab - (halb * auf) / FORMAT)),
+  };
+}
 export const begrenze = (x: number, grenze: number) => Math.max(-grenze, Math.min(grenze, x));
 /** Seitenverhältnis der Porträts, Breite zu Höhe. */
 const FORMAT = 4 / 5;
+
+/** Inneres Ende der linken Braue in der Textur. */
+const BRAUENENDE = 0.46;
 
 const ABSTAND = 1000;
 const GROESSE = 100;
@@ -114,6 +129,7 @@ export class Gesichtsszene {
   readonly renderer: WebGLRenderer;
   private readonly szene = new Scene();
   private readonly kamera = new PerspectiveCamera(FRONTAL.bildwinkel, FORMAT, NAH, FERN);
+  private readonly hilfskamera = new PerspectiveCamera(FRONTAL.bildwinkel, FORMAT, NAH, FERN);
   private readonly sonne = new DirectionalLight(0xffffff, 1);
   private readonly hauptlicht = { value: new Vector3(300, 150, 500) };
   private readonly punktlicht = { value: new Vector3(-300, 100, 50) };
@@ -343,6 +359,16 @@ export class Gesichtsszene {
     }
   }
 
+  /** Bringt das flache Bild auf den Ausschnitt seines Porträts. */
+  private stelleKulisse(i: number, form: Werte, blick: Blick): Blick {
+    const b = ausschnitt(form, blick);
+    this.kulissen[i].scale.setScalar(Math.tan((b.bildwinkel * RAD) / 2) / Math.tan((FRONTAL.bildwinkel * RAD) / 2));
+    this.kulissen[i].position.y = b.hoehe;
+    this.stelleKamera(this.hilfskamera, b);
+    this.kulissen[i].quaternion.copy(this.hilfskamera.quaternion);
+    return b;
+  }
+
   /** Das 3D-Modell mit dem projizierten KI-Porträt zeigen statt mit seinen eigenen Farben. */
   zeigeProjektion(ja: boolean): void {
     if (this.kiZiel === Number(ja)) return;
@@ -366,7 +392,7 @@ export class Gesichtsszene {
     };
     this.mitWerten(form, () => {
       this.renderer.setClearColor(0, 0);
-      this.rendere(b, h, FRONTAL, (kamera) => {
+      this.rendere(b, h, this.stelleKulisse(0, form, FRONTAL), (kamera) => {
         const modell = neueFlaeche(TON.b, TON.h);
         modell.drawImage(this.renderer.domElement, 0, 0, TON.b, TON.h);
         neu(ki.tKiTon.value, this.tonabstand(portraet, modell.canvas, kamera));
@@ -405,7 +431,7 @@ export class Gesichtsszene {
     const { width: b, height: h } = portraet;
     const { ki } = this;
     this.mitWerten(form, () => {
-      this.rendere(b, h, SEITEN[i], (kamera) => {
+      this.rendere(b, h, this.stelleKulisse(i + 1, form, SEITEN[i]), (kamera) => {
         ki.kiSeiteMatrix.value[i].multiplyMatrices(kamera.projectionMatrix, kamera.matrixWorldInverse);
         ki.kiSeiteOrt.value[i].copy(kamera.position);
         const ziel = this.seitenTiefen[i] = this.tiefenbild(kamera, b, h, this.seitenTiefen[i]);
@@ -554,7 +580,7 @@ export class Gesichtsszene {
 
   /** Vorlage für eine Seite: der gedrehte Kopf mit dem ungeschminkten KI-Gesicht von vorn darauf. */
   vorlageSeite(breite: number, form: Werte, seite: number, hintergrund: number) {
-    const blick = SEITEN[seite];
+    const blick = ausschnitt(form, SEITEN[seite]);
     const da = this.seiteDa.splice(0, 2, 0, 0);
     this.ki.kiBlende.value = 1; // in einem verdeckten Fenster steht die Überblendung still
     try {
@@ -856,7 +882,14 @@ export class Gesichtsszene {
       const bild = e.bart ? this.maleBart(e.bart) : this.bilder.get(e.bild)!;
       f.globalAlpha = Math.min(1, e.deckkraft);
       f.globalCompositeOperation = e.mischung;
-      f.drawImage(bild, 0, 0, kante ?? bild.width, kante ?? bild.height);
+      const [b, h] = [kante ?? bild.width, kante ?? bild.height];
+      if (e.dehnung) {
+        // Jede Braue für sich, ihr inneres Ende bleibt stehen.
+        const halb = bild.width / 2;
+        for (const [links, fest] of [[0, BRAUENENDE], [0.5, 1 - BRAUENENDE]]) {
+          f.drawImage(bild, links * bild.width, 0, halb, bild.height, (fest + (links - fest) * e.dehnung) * b, 0, (b / 2) * e.dehnung, h);
+        }
+      } else f.drawImage(bild, 0, 0, b, h);
     }
   }
 

@@ -18,9 +18,10 @@ describe("Regler", () => {
     expect(REGLER.slice(37).map((r) => r.name)).toEqual([
       "hairLength", "hairWaves", "hairStrands", "hairVolume",
       "faceAge", "skinFreckles", "skinMoles", "skinScar", "faceAsymmetry", "hairGrey",
-      "beardLength", "beardDensity", "beardShape", "originAfrican", "originEastAsian", "originSouthAsian",
+      "beardLength", "beardDensity", "beardShape", "originAfrican", "originEastAsian", "originSouthAsian", "hairCoils",
+      "hairBangs", "hairParting", "eyebrowsLength",
     ]);
-    expect(new Set(REGLER.map((r) => r.name)).size).toBe(53);
+    expect(new Set(REGLER.map((r) => r.name)).size).toBe(57);
   });
 
   it("stehen alle einmal im Bedienfeld und in der Hilfe, in ihrer Gruppe", () => {
@@ -176,6 +177,29 @@ describe("Frisur", () => {
     return y;
   };
 
+  it("fällt als Pony in die Stirn, ohne die Augen zu verdecken", () => {
+    const stirn = (hairBangs: number) => {
+      const p = forme(0.5, 0, 0.5, { hairBangs });
+      let [y, anzahl] = [Infinity, 0];
+      for (let i = 0; i < p.length; i += 3) {
+        if (Math.abs(p[i]) > 0.15 || p[i + 2] < 0.1) continue;
+        y = Math.min(y, p[i + 1]);
+        anzahl++;
+      }
+      return { y, anzahl };
+    };
+    const [ohne, halb, lang] = [0, 0.5, 1].map(stirn);
+    expect(halb.anzahl).toBeGreaterThan(ohne.anzahl + 1000);
+    expect(lang.y).toBeLessThan(halb.y - 0.05);
+    expect(lang.y).toBeGreaterThan(0.08);
+  });
+
+  it("fällt je nach Scheitel anders", () => {
+    const links = [...forme(0.5, 0, 0.5, { hairParting: 0 })];
+    expect([...forme(0.5, 0, 0.5, { hairParting: 1 })]).not.toEqual(links);
+    expect([...forme(0.5, 0, 0.5, { hairParting: 0 })]).toEqual(links);
+  });
+
   it("wird mit dem Regler länger", () => {
     const enden = [0.25, 0.5, 0.75, 1].map((l) => tiefste(forme(l)));
     for (let i = 1; i < enden.length; i++) expect(enden[i]).toBeLessThan(enden[i - 1] - 0.15);
@@ -198,14 +222,26 @@ describe("Frisur", () => {
   });
 
   it("lässt das Gesicht in jeder Länge frei", () => {
-    for (const l of [0.25, 0.5, 0.75, 1]) for (const wellen of [0, 1]) for (const hairVolume of [0, 1]) {
-      const p = forme(l, wellen, 0.5, { hairVolume, hairStrands: 1 - hairVolume });
+    for (const l of [0.25, 0.5, 0.75, 1]) for (const wellen of [0, 1]) for (const hairVolume of [0, 1]) for (const hairCoils of [0, 0.5, 1]) {
+      const p = forme(l, wellen, 0.5, { hairVolume, hairCoils, hairStrands: 1 - hairVolume });
       let verdeckt = 0;
       for (let i = 0; i < p.length; i += 3) {
         if (Math.abs(p[i]) < 0.28 && p[i + 1] > -0.5 && p[i + 1] < 0.3 && p[i + 2] > -0.1) verdeckt++;
       }
-      expect(verdeckt, `Länge ${l}, Wellen ${wellen}`).toBe(0);
+      expect(verdeckt, `Länge ${l}, Wellen ${wellen}, Krause ${hairCoils}`).toBe(0);
     }
+  });
+
+  it("steht kraus rund vom Kopf ab, statt zu fallen", () => {
+    const masse = (hairCoils: number) => {
+      const p = forme(0.75, 0.5, 0.5, { hairCoils });
+      let [oben, unten] = [-9, 9];
+      for (let i = 1; i < p.length; i += 3) [oben, unten] = [Math.max(oben, p[i]), Math.min(unten, p[i])];
+      return { oben, unten };
+    };
+    const [glatt, kraus] = [masse(0), masse(1)];
+    expect(kraus.oben).toBeGreaterThan(glatt.oben + 0.2);
+    expect(kraus.unten).toBeGreaterThan(glatt.unten);
   });
 
   it("gleitet an den Schultern vorbei", () => {

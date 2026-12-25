@@ -44,9 +44,12 @@ STUFEN = {
         "full head of thick {farbe} hair slicked back", "short {wellen} {farbe} hair", "chin-length {wellen} {farbe} hair",
         "shoulder-length {wellen} {farbe} hair", "long loose {wellen} {farbe} hair"],
     "hairWaves": ["straight", "wavy", "voluminous tight curly"],
+    # Krauses Haar steht ab, seine Länge heißt deshalb anders.
+    "hairCoils": ["", "short natural {farbe} afro hair, kinky coils", "{farbe} afro, dense kinky coily hair texture"],
     "eyeColor": ["black", "brown", "amber", "vivid green", "deep blue", "bright light blue", "light grey"],
     "beardLength": ["", "light {farbe} beard stubble", "short trimmed {farbe} {form}", "thick {farbe} {form}", "very long {farbe} {form}"],
     "beardShape": ["moustache", "goatee and moustache", "full beard"],
+    "hairBangs": ["", "wispy side-swept bangs", "full bangs over the forehead"],
     "skinFreckles": ["", "freckles", "many freckles all over the face"],
     "skinMoles": ["", "small moles on the face"],
     "skinScar": ["", "a long scar on the cheek"],
@@ -91,6 +94,7 @@ class Einstellungen:
     # ein um diesen Anteil des Reglers älteres Gesicht, und sein Unterschied zu einem mit 30 Jahren zählt um so viel mehr.
     falten_weich: tuple[float, float] = (1.2, 0.5)
     text_aelter: float = 0.3
+    text_bartlos: float = 0.6  # so stark hebt sich ein glatt rasierter Mann im Text von einem bärtigen ab
     text_betont: tuple[float, float] = (0.5, 0.6)  # mit etwa 60 und mit 80 Jahren
     falten_tief: float = 2.2  # um so viel kräftiger zeigt das Startbild die Falten mit 80 Jahren
     nachtrag_flecken: float = 0.5
@@ -120,10 +124,12 @@ def beschreibe(stufen: dict[str, int]) -> str:
     farbe = w["hairGrey"].format(farbe=w["hairColor"])
     herkunft = " ".join(filter(None, (w["originAfrican"], w["originEastAsian"], w["originSouthAsian"])))
     alt = stufen["faceAge"]
+    haar = w["hairCoils"] if stufen["hairLength"] and w["hairCoils"] else w["hairLength"]
     person = " ".join(filter(None, ("adult", ALTERSWORT[alt], herkunft, w["faceGender"])))
     merkmale = [
-        FALTEN[alt], w["skinColor"], w["hairLength"].format(farbe=farbe, wellen=w["hairWaves"]),
-        w["beardLength"].format(farbe=farbe, form=w["beardShape"]),
+        FALTEN[alt], w["skinColor"], haar.format(farbe=farbe, wellen=w["hairWaves"]),
+        "" if haar is w["hairCoils"] or not stufen["hairLength"] else w["hairBangs"],
+        w["beardLength"].format(farbe=farbe, form=w["beardShape"]) or ("clean-shaven" if w["faceGender"] == "man" else ""),
         w["skinFreckles"], w["skinMoles"], w["skinScar"], f"{w['eyeColor']} eyes"]
     return (
         f"raw photo of an {person}, {w['faceAge']} years old, visible skin pores, " + ", ".join(filter(None, merkmale))
@@ -291,7 +297,7 @@ class Bildmodell:
         if weiches is not None and (weiches > 0.9).any():
             hell = float(np.median(np.array(rendering.convert("L"))[weiches > 0.9]))
             # Wellen in schwarzem Haar sind so schwach, dass sie bei mehr ganz verschwänden.
-            dunkle_wellen = float(np.interp(hell, (15, 30), (1, 0))) * min(1.0, 2 * werte.get("hairWaves", 0))
+            dunkle_wellen = float(np.interp(hell, (15, 30), (1, 0))) * min(1.0, 2 * max(werte.get("hairWaves", 0), werte.get("hairCoils", 0)))
             start = verwische(rendering, weiches, 1.8 - 0.8 * dunkle_wellen)
         tiefe = umriss if offen is None else verwische(umriss, cv2.dilate(offen, np.ones((15, 15))), 14)
         punkte = None if seite else self._landmarken(rendering)
@@ -305,6 +311,10 @@ class Bildmodell:
         im_text = werte.get("faceAge", STANDARDALTER) + e.text_aelter * reif
         im_text = float(np.interp(im_text, (0, 4 / 6, 1, 1.25), (0, 4 / 6, 5 / 6, 1)))
         worte, ganzes = self._textvektor({**werte, "faceAge": im_text})
+        bartlos = max(0.0, 2 * werte.get("faceGender", 0.5) - 1) * max(0.0, 1 - 6 * werte.get("beardLength", 0))
+        if bartlos > 0:  # Männern malt das Modell sonst auch ohne Bart gern Stoppeln
+            baertig = self._textvektor({**werte, "faceAge": im_text, "beardLength": 0.5, "beardShape": 0.5})
+            worte, ganzes = (a + e.text_bartlos * bartlos * (a - b) for a, b in zip((worte, ganzes), baertig))
         scharf = start
         if alt > 0:
             jung = self._textvektor({**werte, "faceAge": STANDARDALTER})
@@ -363,6 +373,9 @@ class Bildmodell:
             ki = angleichen.mund(ki, punkte_ki, punkte)
             if alt > 0:
                 ki = angleichen.entspanne(ki, punkte_ki, tief)
+            ki = angleichen.brauenfarbe(ki, punkte_ki, rendering, punkte, maske, werte.get("eyebrowsLength", 0.5))
+            if bartlos > 0:
+                ki = angleichen.rasiere(ki, punkte_ki, bartlos)
         if flecken is not None:
             flecken = lies(flecken, "RGB")
             ki = ImageChops.multiply(ki, flecken)
@@ -377,12 +390,16 @@ class Bildmodell:
                 ki = angleichen.mund(ki, punkte_ki, punkte)
                 if alt > 0:
                     ki = angleichen.hebe_brauen(angleichen.entspanne(ki, punkte_ki, tief), punkte_ki, tief)
+                ki = angleichen.brauenfarbe(ki, punkte_ki, rendering, punkte, maske)
         if flecken is not None:
             # Große Flecken und die Narbe glättet das Modell dabei, ein Hauch davon kommt deshalb noch einmal darüber.
             ki = ImageChops.multiply(ki, Image.blend(Image.new("RGB", groesse, "white"), flecken, e.nachtrag_flecken))
         if stoff is not None:
-            ki = angleichen.stoff(ki, rendering, lies(stoff, "RGB"))
-        ki = angleichen.freistellen(ki, umriss, maske, gekaemmt)
+            stoff = lies(stoff, "L")
+            ki = angleichen.stoff(ki, rendering, stoff)
+        ki = angleichen.freistellen(
+            ki, umriss, maske, gekaemmt, None if stoff is None else np.array(stoff).astype(np.float32) / 255,
+            0.95 * AUGENHOEHE if offen is not None and werte.get("hairBangs", 0) > 0.2 else 0)
         if offen is not None and not seite:  # die Seiten richten sich schon nach dem Bild von vorn
             ki = angleichen.haarfarbe(ki, rendering, offen)
         # Das Gesicht von vorn, das auf der Seite schon liegt, hat sein Korn bereits.

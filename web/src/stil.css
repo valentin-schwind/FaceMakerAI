@@ -145,7 +145,7 @@ input[type="range"]::-moz-range-thumb {
   box-shadow: 0 0 0 1px var(--rand, #0000004d), 0 1px 4px #00000080;
 }
 .ohne-bart :is([data-regler="beardShape"], [data-regler="beardDensity"]) > *,
-.ohne-frisur :is([data-regler="hairWaves"], [data-regler="hairStrands"], [data-regler="hairVolume"]) > * { opacity: 0.45; }
+.ohne-frisur :is([data-regler="hairBangs"], [data-regler="hairParting"], [data-regler="hairWaves"], [data-regler="hairCoils"], [data-regler="hairStrands"], [data-regler="hairVolume"]) > * { opacity: 0.45; }
 .geaendert input { --punkt: var(--orange); }
 input[type="range"]:is(:hover, :active, :focus-visible) { --rand: var(--orange); }
 input[type="range"]:focus-visible { outline: 0; }

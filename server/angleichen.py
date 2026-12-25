@@ -42,6 +42,9 @@ FEST = OVAL + [1, 2, 98, 327, 129, 358, 33, 133, 362, 263, 159, 145, 386, 374, 5
 UEBLICH = (0.36, 0.46)  # Mundbreite zu Gesichtsbreite, die das Bildmodell noch sauber zeichnet
 
 BRAUEN_INNEN = (55, 285)
+BARTZONE = [
+    132, 58, 172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397, 288, 361, 411, 327, 2, 98, 187]
+BRAUEN = ([70, 63, 105, 66, 107, 55, 65, 52, 53, 46], [300, 293, 334, 296, 336, 285, 295, 282, 283, 276])
 
 
 def _lade_modell() -> bytes:
@@ -174,6 +177,84 @@ def hebe_brauen(ki: Image.Image, punkte: np.ndarray, anteil: float) -> Image.Ima
     return verzerre([ki], von, von - np.c_[np.zeros(8), weg], punkte[fest])[0]
 
 
+def brauenfarbe(
+    ki: Image.Image, punkte: np.ndarray, rendering: Image.Image, soll: np.ndarray, haare: np.ndarray | None = None,
+    laenge: float = 0.5,
+) -> Image.Image:
+    """Bringt die Brauen auf die Farbe des Renderings, gemessen an der Haut um sie herum.
+
+    Das Bildmodell passt sie sonst den Haaren an. Kleine Abweichungen bleiben, sie wirken natürlich.
+    Kurze Brauen (`laenge` unter 0,5) zeichnet es außen zu lang, dort ersetzt Haut die Braue. Ihre Poren
+    entstehen erst, wenn das Modell das Bild danach noch einmal nachzeichnet.
+    """
+    if frontal(punkte) < -0.1 or frontal(soll) < -0.1:
+        return ki
+    neu, vorlage = (np.array(b.convert("RGB")).astype(np.float32) + 1 for b in (ki, rendering))
+
+    def messe(bild: np.ndarray, ecken: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+        """Farbe der Braue und der Haut daneben, dazu die Fläche der Braue."""
+        breite = float(np.ptp(ecken[:, 0]))
+        flaeche = np.zeros(bild.shape[:2], np.uint8)
+        cv2.fillConvexPoly(flaeche, cv2.convexHull(ecken.round().astype(np.int32)), 1)
+        rund = lambda r: np.ones((2 * max(1, round(r * breite)) + 1,) * 2, np.uint8)
+        umher = cv2.dilate(flaeche, rund(0.16)) - cv2.dilate(flaeche, rund(0.06))
+        umher[round(float(ecken[:, 1].mean())):] = 0  # darunter liegt das Lid
+        if breite < 20 or umher.sum() < 50:
+            return None
+        innen, haut = bild[flaeche > 0], np.median(bild[umher > 0], 0)
+        dunkel = innen.mean(-1)
+        return np.median(innen[dunkel <= np.quantile(dunkel, 0.35)], 0), haut, cv2.dilate(flaeche, rund(0.1))
+
+    for ecken in BRAUEN:
+        hier, dort = messe(neu, punkte[ecken]), messe(vorlage, soll[ecken])
+        if hier is None or dort is None:
+            continue
+        (braue, haut, flaeche), (ziel, zielhaut, _) = hier, dort
+        weite = np.log(ziel / zielhaut) - np.log(braue / haut)
+        weite = np.clip(np.sign(weite) * np.maximum(np.abs(weite) - 0.12, 0), -1.1, 0.7)
+        haar = np.clip((haut.mean() - neu.mean(-1)) / max(haut.mean() - braue.mean(), 12), 0, 1.2)
+        deckung = cv2.GaussianBlur(flaeche.astype(np.float32), (0, 0), max(1.0, 0.03 * float(np.ptp(punkte[ecken][:, 0]))))
+        if haare is not None:
+            deckung = deckung * (1 - haare)
+        neu *= np.exp((haar * deckung)[..., None] * weite)
+        if laenge < 0.5:
+            aussen, innen = punkte[ecken[0]], punkte[ecken[5]]
+            achse, breite = innen - aussen, float(np.ptp(punkte[ecken][:, 0]))
+            y, x = np.mgrid[: neu.shape[0], : neu.shape[1]].astype(np.float32)
+            von_innen = 1 - ((x - aussen[0]) * achse[0] + (y - aussen[1]) * achse[1]) / max(float(achse @ achse), 1.0)
+            weg = np.clip((von_innen - 0.58 - 0.6 * laenge) / 0.2, 0, 1) * min(1.0, 3 - 6 * laenge)
+            rund = cv2.dilate(flaeche, np.ones((2 * round(0.05 * breite) + 1,) * 2, np.uint8)) * (weg > 0).astype(np.uint8)
+            if haare is not None:
+                rund[haare > 0.05] = 0
+            ersatz = cv2.inpaint((neu - 1).clip(0, 255).round().astype(np.uint8), rund, 0.06 * breite, cv2.INPAINT_TELEA)
+            weg = (weg * cv2.GaussianBlur(rund.astype(np.float32), (0, 0), max(1.0, 0.02 * breite)))[..., None]
+            neu = neu * (1 - weg) + (ersatz + 1.0) * weg
+    return Image.fromarray((neu - 1).clip(0, 255).round().astype(np.uint8))
+
+
+def rasiere(ki: Image.Image, punkte: np.ndarray, staerke: float) -> Image.Image:
+    """Nimmt Stoppeln und Bartschatten weg, die das Bildmodell bei Männern ohne Bart erfindet.
+
+    Dunkle Härchen bekommen die hellere Farbe der Haut daneben. Poren entstehen erst beim Nachzeichnen.
+    """
+    bild = np.array(ki.convert("RGB")).astype(np.float32) + 1
+    breite = float(np.ptp(punkte[[234, 454], 0]))
+    if frontal(punkte) < -0.1 or breite < 50:
+        return ki
+    zone = np.zeros(bild.shape[:2], np.float32)
+    cv2.fillPoly(zone, [punkte[BARTZONE].round().astype(np.int32)], 1)
+    lippen = np.zeros(bild.shape[:2], np.uint8)
+    cv2.fillConvexPoly(lippen, cv2.convexHull(punkte[LIPPEN].round().astype(np.int32)), 1)
+    zone[cv2.dilate(lippen, np.ones((5, 5), np.uint8)) > 0] = 0
+    zone = cv2.GaussianBlur(zone, (0, 0), 0.012 * breite) * (cv2.dilate(lippen, np.ones((3, 3), np.uint8)) == 0)
+    hell = bild.mean(-1)
+    kern = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * round(0.014 * breite) + 1,) * 2)
+    # Schließen füllt feine dunkle Härchen auf, das Glätten danach nimmt die Kanten.
+    glatt = cv2.GaussianBlur(cv2.morphologyEx(hell, cv2.MORPH_CLOSE, kern), (0, 0), 0.008 * breite)
+    mehr = np.clip(glatt / hell, 1, 1.8)
+    return Image.fromarray((bild * (1 + (mehr - 1) * zone * staerke)[..., None] - 1).clip(0, 255).round().astype(np.uint8))
+
+
 def _lab(bild: Image.Image) -> np.ndarray:
     return cv2.cvtColor(np.array(bild.convert("RGB")).astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
 
@@ -259,12 +340,14 @@ def korn(ki: Image.Image, wo: np.ndarray | None = None, staerke: float = 2.2) ->
 
 def freistellen(
     ki: Image.Image, tiefe: Image.Image, haare: np.ndarray | None = None, anliegend: np.ndarray | None = None,
+    stoff: np.ndarray | None = None, pony_bis: float = 0,
 ) -> Image.Image:
     """Trennt den Kopf vom einfarbigen Hintergrund, mit weichen Rändern für einzelne Haare.
 
     Die Tiefenkarte sagt ungefähr, wo der Kopf ist. Am Umriss entscheidet das Bild selbst: Jeder Punkt ist dort eine
     Mischung aus dem Hintergrund und der Farbe des Kopfs daneben. Weiter draußen darf nur neben `haare` etwas stehen.
-    Wo sie `anliegend` sind, gibt es keine Lücken. Graues Haar hätte sonst Löcher, es sieht aus wie der Hintergrund.
+    Wo sie `anliegend` sind, gibt es keine Lücken. Graues Haar hätte sonst Löcher, es sieht aus wie der Hintergrund. Ebenso der graue Pullover,
+    für ihn gilt `stoff`, und ein Pony, der bis zum Anteil `pony_bis` der Bildhöhe dicht auf der Stirn liegt.
     """
     bild = np.array(ki.convert("RGB")).astype(np.float32) / 255
     h, b = bild.shape[:2]
@@ -278,8 +361,12 @@ def freistellen(
     kern = innen.astype(np.float32)
     if haare is not None:  # das Haar im Bild ist oft schmaler als im 3D-Modell
         innen[(cv2.dilate(haare, scheibe(6)) > 0.3) & (cv2.erode(kopf, scheibe(80), borderValue=1) == 0)] = 0
+        dicht = round(pony_bis * h)
+        innen[:dicht] = np.maximum(innen[:dicht], cv2.erode(kopf, scheibe(20), borderValue=1)[:dicht])
         if anliegend is not None:
             innen[(kern > 0) & (anliegend > 0.3)] = 1
+    if stoff is not None:
+        innen[cv2.erode(stoff, scheibe(2), borderValue=1) > 0.5] = 1
     band = cv2.dilate(kopf, scheibe(8))
     if haare is not None:
         band = np.maximum(band, cv2.dilate((haare > 0.5).astype(np.uint8), scheibe(45)))

@@ -8,7 +8,7 @@ export const ANORDNUNG: Record<"links" | "rechts", [Gruppe, string[]][]> = {
   links: [
     ["makeUp", ["lipStick", "rouge", "eyeShadow"]],
     ["nose", ["noseLength", "noseWidth", "noseBridge", "noseCartilage", "noseShape"]],
-    ["eyebrows", ["eyebrowsShape", "eyebrowsColor", "eyebrowsLine"]],
+    ["eyebrows", ["eyebrowsShape", "eyebrowsColor", "eyebrowsLine", "eyebrowsLength"]],
     ["jaw", ["jawShape", "jawChin", "jawLength", "cheeksBone"]],
     ["outerface", ["earSize", "throatSize", "foreheadHeight"]],
     ["general", ["faceStyle", "skinDetails", "skinColor", "faceGender"]],
@@ -17,7 +17,7 @@ export const ANORDNUNG: Record<"links" | "rechts", [Gruppe, string[]][]> = {
   rechts: [
     ["eyes", ["eyeDistance", "eyeHeight", "eyeSize", "eyeOpening", "eyeShape", "eyeColor", "eyeRotation", "eyeDepth"]],
     ["mouth", ["lipRatio", "mouthWidth", "mouthHeight", "mouthDepth", "mouthOverlap", "mouthVolume"]],
-    ["hair", ["hairColor", "hairLength", "hairWaves", "hairStrands", "hairVolume", "hairGrey"]],
+    ["hair", ["hairColor", "hairLength", "hairBangs", "hairParting", "hairWaves", "hairCoils", "hairStrands", "hairVolume", "hairGrey"]],
     ["beard", ["beardLength", "beardShape", "beardDensity"]],
     ["skin", ["faceAge", "skinFreckles", "skinMoles", "skinScar", "faceAsymmetry"]],
   ],

@@ -99,8 +99,11 @@ def test_beschreibungen_nennen_die_merkmale():
     assert "adult" in einzige()
     assert einzige(hairWaves=1) == einzige()  # ohne offenes Haar gibt es keine Wellen
     assert einzige(hairLength=1, hairWaves=1) != einzige(hairLength=1)
+    assert "afro" in einzige(hairLength=1, hairCoils=1) and "afro" not in einzige(hairCoils=1)
+    assert "bangs" in einzige(hairLength=1, hairBangs=1) and "bangs" not in einzige(hairBangs=1)
     assert "95 years old" in einzige(faceAge=1) and "wrinkled" in einzige(faceAge=1)
     assert "beard" in einzige(faceGender=1, beardLength=1) and "beard" not in einzige(faceGender=1)
+    assert "clean-shaven" in einzige(faceGender=1) and "clean-shaven" not in einzige()
     assert "freckles" in einzige(skinFreckles=1) and "freckles" not in einzige()
 
 
@@ -198,6 +201,59 @@ def test_freistellen_laesst_graues_haar_am_kopf_ohne_loecher():
     haare[100:235, 100:350] = 1
     lose, anliegend = (np.array(angleichen.freistellen(bild, tiefe, haare, h)) for h in (None, haare))
     assert lose[170, 120, 3] < 60 and anliegend[170, 120, 3] == 255
+    pony = np.array(angleichen.freistellen(bild, tiefe, haare, pony_bis=0.4))
+    assert pony[170, 125, 3] == 255
+
+
+def test_freistellen_laesst_den_grauen_pullover_ganz():
+    bild = Image.new("RGB", (448, 560), (120, 120, 120))
+    tiefe = Image.new("RGB", bild.size)
+    for x, y, farbe in ((150, 100, (200, 160, 140)), (50, 400, (122, 122, 122))):
+        for b, f in ((bild, farbe), (tiefe, "white")):
+            b.paste(f, (x, y, 448 - x, 560))
+    stoff = np.zeros((560, 448), np.float32)
+    stoff[400:, 50:398] = 1
+    haare = np.zeros((560, 448), np.float32)
+    haare[100:200, 150:298] = 1
+    ergebnis = np.array(angleichen.freistellen(bild, tiefe, haare, None, stoff))
+    assert (ergebnis[405:, 60:390, 3] == 255).all() and ergebnis[390, 60, 3] < 20
+
+
+def test_brauen_bekommen_die_farbe_des_renderings():
+    def gesicht(haut, braue):
+        bild = Image.new("RGB", (400, 400), haut)
+        for x in (100, 220):
+            bild.paste(braue, (x, 150, x + 80, 166))
+        return bild
+
+    punkte = np.zeros((478, 2))
+    punkte[[1, 234, 454]] = [(200, 220), (60, 200), (340, 200)]
+    for x, ecken in zip((100, 220), angleichen.BRAUEN):
+        punkte[ecken] = [(x + 8 + 16 * (i if i < 5 else 9 - i), 150 + 16 * (i // 5)) for i in range(10)]
+    braun = gesicht((200, 160, 140), (120, 85, 65))
+    schwarz, gleich = (
+        np.array(angleichen.brauenfarbe(braun, punkte, gesicht((150, 120, 100), f), punkte)).astype(int)
+        for f in ((40, 32, 28), (92, 65, 48)))
+    assert schwarz[158, 140].max() < 75 and np.abs(schwarz[120, 140] - (200, 160, 140)).max() <= 2
+    assert np.abs(gleich[158, 140] - (120, 85, 65)).max() <= 4
+    kurz = np.array(angleichen.brauenfarbe(braun, punkte, gesicht((150, 120, 100), (92, 65, 48)), punkte, laenge=0)).astype(int)
+    assert np.abs(kurz[158, 104] - (200, 160, 140)).max() <= 8 and np.abs(kurz[158, 165] - (120, 85, 65)).max() <= 4
+
+
+def test_stoppeln_verschwinden():
+    bild = Image.new("RGB", (400, 400), (200, 160, 140))
+    for x in range(130, 270, 8):
+        bild.paste((120, 96, 84), (x, 280, x + 2, 300))
+        bild.paste((120, 96, 84), (x, 100, x + 2, 120))
+    punkte = np.zeros((478, 2))
+    punkte[[1, 234, 454]] = [(200, 220), (60, 200), (340, 200)]
+    punkte[angleichen.BARTZONE] = [
+        *[(200 - 130 * np.cos(np.pi * i / 16), 240 + 120 * np.sin(np.pi * i / 16)) for i in range(17)],
+        (290, 240), (230, 235), (200, 235), (170, 235), (110, 240)]
+    punkte[angleichen.LIPPEN] = (200, 330)
+    glatt = np.array(angleichen.rasiere(bild, punkte, 1)).astype(int)
+    assert np.abs(glatt[285:295, 160:240] - (200, 160, 140)).max() <= 25
+    assert (glatt[100:120] == np.array(bild)[100:120]).all()
 
 
 def test_stirnfalten_verschwinden_nur_zwischen_den_brauen():

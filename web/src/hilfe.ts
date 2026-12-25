@@ -33,6 +33,7 @@ export const HILFE: Record<Gruppe, { titel: Text; einleitung?: Text; regler: Rec
       eyebrowsShape: t("regelt die Krümmung von spitz über gerade und rund bis hakenförmig.", "controls the curve of the brows, from pointed to hooked."),
       eyebrowsColor: t("nutzt die gleichen Farben wie die Haare.", "uses the same colors as the hair."),
       eyebrowsLine: t("steuert, wie dicht die Brauen sind.", "controls how dense the brows are."),
+      eyebrowsLength: t("lässt die Brauen nach außen kürzer oder länger auslaufen.", "makes the brows end closer in or further out."),
     },
   },
   nose: {
@@ -81,6 +82,9 @@ export const HILFE: Record<Gruppe, { titel: Text; einleitung?: Text; regler: Rec
       hairColor: t("blendet zwischen schwarz, brünett, blond, rot und hellblond.", "blends between black, brunette, blonde, red and bright blonde."),
       hairLength: t("lässt das Haar offen fallen, von kurz bis lang. Ganz links ist es zurückgekämmt.", "lets the hair fall loose, from short to long. At the far left it is combed back."),
       hairWaves: t("macht offenes Haar glatt, wellig oder lockig.", "makes loose hair straight, wavy or curly."),
+      hairCoils: t("macht offenes Haar kraus, bis zum runden Afro.", "makes loose hair coily, up to a round afro."),
+      hairBangs: t("lässt offenes Haar in die Stirn fallen, bis zu den Brauen.", "lets loose hair fall over the forehead, down to the brows."),
+      hairParting: t("legt den Scheitel nach links, in die Mitte oder nach rechts.", "moves the parting to the left, the middle or the right."),
       hairStrands: t("legt das Haar fein und gleichmäßig oder bündelt es zu dicken Strähnen.", "spreads the hair finely and evenly or gathers it into thick strands."),
       hairVolume: t("bestimmt, wie weit das Haar vom Kopf absteht.", "sets how far the hair stands out from the head."),
       hairGrey: t("lässt Haare, Bart und etwas schwächer auch die Brauen ergrauen.", "turns hair and beard grey, and the brows to a lesser degree."),

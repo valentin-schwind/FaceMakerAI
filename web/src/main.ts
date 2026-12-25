@@ -4,7 +4,7 @@ import { ohneMakeup } from "./gesicht";
 import { HILFE, reglerTitel } from "./hilfe";
 import { KiGesicht, type Stand, type Status, type Zustand } from "./ki";
 import { alsLink, ausLink, pruefeWerte, REGLER_NACH_NAME, standardwerte, zufallswerte, type Blick, type Gruppe, type Werte } from "./regler";
-import { begrenze, FRONTAL, Gesichtsszene, GRENZE, SEITEN, type Licht } from "./szene";
+import { ausschnitt, begrenze, FRONTAL, Gesichtsszene, GRENZE, SEITEN, type Licht } from "./szene";
 import { aktuelleSprache, istSchluessel, setzeSprache, text, type Schluessel } from "./texte";
 import { Verlauf } from "./verlauf";
 
@@ -143,14 +143,14 @@ async function starte(): Promise<void> {
     const bild = kiSeiten[seite];
     if (!bild || !kiBild) return;
     const form = kiBild.stand.werte;
-    const f = geschminktes(bild, form, SEITEN[seite]);
+    const f = geschminktes(bild, form, ausschnitt(form, SEITEN[seite]));
     szene.blendeRandAus(f, form);
     szene.projiziereSeite(seite, f.canvas, { ...form, ...schminke(werte) });
   };
   const zeichneKi = () => {
     if (!kiBild) return;
     const { bild, stand } = kiBild;
-    const f = geschminktes(bild, stand.werte, FRONTAL);
+    const f = geschminktes(bild, stand.werte, ausschnitt(stand.werte));
     const { canvas } = kiFlaeche;
     [canvas.width, canvas.height] = [bild.width, bild.height];
     kiFlaeche.fillStyle = `#${HINTERGRUND.toString(16)}`;
@@ -167,7 +167,7 @@ async function starte(): Promise<void> {
   const ki = new KiGesicht({
     schluessel: () => `${alsLink(ohneMakeup(werte))} ${seed}`,
     vorlage: () => ({
-      auftrag: { ...szene.vorlage(896, werte, FRONTAL, HINTERGRUND), werte, seed },
+      auftrag: { ...szene.vorlage(896, werte, ausschnitt(werte), HINTERGRUND), werte, seed },
       stand: { werte },
     }),
     zeige: async (blob, stand) => {
@@ -198,6 +198,19 @@ async function starte(): Promise<void> {
     },
   });
 
+  /** Ein großer Afro braucht mehr Platz. Wer selbst gezoomt hat, behält den eigenen Ausschnitt. */
+  let rahmen: Blick = FRONTAL;
+  const rahme = () => {
+    const neu = ausschnitt(werte);
+    if (neu.bildwinkel === rahmen.bildwinkel && neu.hoehe === rahmen.hoehe) return;
+    const { bildwinkel, hoehe } = eigenerBlick;
+    if (bildwinkel === rahmen.bildwinkel && hoehe === rahmen.hoehe) {
+      eigenerBlick = { ...eigenerBlick, bildwinkel: neu.bildwinkel, hoehe: neu.hoehe };
+      szene.blicke(eigenerBlick);
+    }
+    rahmen = neu;
+  };
+
   let geplant = false;
   const anwenden = () => {
     if (geplant) return;
@@ -205,6 +218,7 @@ async function starte(): Promise<void> {
     requestAnimationFrame(() => {
       geplant = false;
       szene.setzeWerte(werte);
+      rahme();
       ki.geaendert();
     });
   };
@@ -240,7 +254,7 @@ async function starte(): Promise<void> {
     angefasst: (regler) => {
       zieht = true;
       clearTimeout(blickuhr);
-      if (kameraFolgt) szene.blicke(regler.blick);
+      if (kameraFolgt) szene.blicke(regler.gruppe === "hair" ? ausschnitt(werte, regler.blick) : regler.blick);
     },
     // Wie im alten FaceMaker schaut die Kamera schon beim Darüberfahren hin. Beim KI-Gesicht erst beim Anfassen, das ist ruhiger.
     ueber: (regler) => {
@@ -303,7 +317,7 @@ async function starte(): Promise<void> {
   $("als-bild").onclick = () => speichere(szene.aufnahme(2048, eigenerBlick, null, false).bild, "gesicht.png");
   $("als-ki-bild").onclick = () => speichere(vonVorn(eigenerBlick)
     ? kiFlaeche.canvas.toDataURL("image/png")
-    : szene.aufnahme(1024, { ...eigenerBlick, bildwinkel: FRONTAL.bildwinkel }, HINTERGRUND, false, true).bild, "ki-gesicht.png");
+    : szene.aufnahme(1024, { ...eigenerBlick, bildwinkel: ausschnitt(werte).bildwinkel }, HINTERGRUND, false, true).bild, "ki-gesicht.png");
   $("als-glb").onclick = async () =>
     speichere(new Blob([await szene.alsGlb()], { type: "model/gltf-binary" }), "gesicht.glb");
   $("als-werte").onclick = () =>
@@ -361,7 +375,7 @@ async function starte(): Promise<void> {
     eigenerBlick = { ...eigenerBlick, ...b };
     szene.blicke(eigenerBlick);
   };
-  $("frontal").onclick = () => stelleBlick(FRONTAL);
+  $("frontal").onclick = () => stelleBlick(ausschnitt(werte));
   $("person").onclick = () => {
     seed = Math.floor(Math.random() * 2 ** 31);
     ki.geaendert();
@@ -416,6 +430,7 @@ async function starte(): Promise<void> {
   }).observe(leinwand);
 
   feld.setze(werte);
+  rahme();
   szene.setzeWerte(werte);
   merke();
   balken.remove();

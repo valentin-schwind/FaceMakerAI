@@ -16,6 +16,8 @@ export interface Ebene {
   mischung: "source-over" | "multiply" | "copy" | "hard-light";
   /** Nur beim Bart: seine Farbe und Form. Das Bild sagt dann, wo er ab welcher Form wächst. */
   bart?: { farbe: string; form: number };
+  /** Nur bei den Brauen: So viel länger sind sie nach außen hin. */
+  dehnung?: number;
 }
 
 const HAARE = ["black", "brunette", "mediumblonde", "red", "brightblonde"];
@@ -174,12 +176,15 @@ export function ebenen(teil: Teil, w: Werte): Ebene[] {
     const [farbe, farbanteil] = zwischenStufen(w.eyebrowsColor, HAARE.length);
     const [dichte, dichteanteil] = zwischenStufen(w.eyebrowsLine, 3);
     const dichten = ["thin", "normal", "thick"];
+    const dehnung = 0.7 + 0.6 * w.eyebrowsLength;
+    const braue = (bild: string, deckkraft: number) =>
+      alle.push({ bild, deckkraft, mischung: "multiply", ...(dehnung === 1 ? {} : { dehnung }) });
     // Brauen ergrauen mit den Haaren, aber schwächer, sonst verschwinden sie im Gesicht.
     const grau = 0.6 * w.hairGrey;
     const grautoene = [[farbe, (1 - farbanteil) * (1 - grau)], [farbe + 1, farbanteil * (1 - grau)], [HAARE.length - 1, grau]];
     for (const [f, a] of grautoene) {
-      mal(`eyebrows_${HAARE[f]}_${dichten[dichte]}`, a * (1 - dichteanteil));
-      mal(`eyebrows_${HAARE[f]}_${dichten[dichte + 1]}`, a * dichteanteil);
+      braue(`eyebrows_${HAARE[f]}_${dichten[dichte]}`, a * (1 - dichteanteil));
+      braue(`eyebrows_${HAARE[f]}_${dichten[dichte + 1]}`, a * dichteanteil);
     }
     alle.push(...hautflecken(w), ...makeup(w));
   } else if (teil === "lashes") {

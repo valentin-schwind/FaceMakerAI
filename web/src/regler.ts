@@ -106,6 +106,8 @@ const BRAUEN = blick(1.57, 0, 7.5, 10);
 const BART = blick(1.57, 0, 8.5, -30);
 /** 30 Jahre auf der Skala von 20 bis 80. */
 export const STANDARDALTER = 1 / 6;
+/** Etwas rechts der Mitte, so lag der Scheitel vor dem Regler. */
+const SCHEITELSTANDARD = 0.7;
 const OHNE_STARK = [t("ohne", "none"), t("stark", "strong")];
 
 export const REGLER: Regler[] = [
@@ -238,10 +240,19 @@ export const REGLER: Regler[] = [
   besonders("origin", "originAfrican", t("Afrikanisch", "African"), OHNE_STARK, 0, blick(1.57, 0, 8, 0)),
   besonders("origin", "originEastAsian", t("Ostasiatisch", "East Asian"), OHNE_STARK, 0, blick(1.57, 0, 8, 0)),
   besonders("origin", "originSouthAsian", t("Südasiatisch", "South Asian"), OHNE_STARK, 0, blick(1.57, 0, 8, 0)),
+
+  besonders("hair", "hairCoils", t("Krause", "Coils"), OHNE_STARK, 0, blick(1.57, 0, 9.25, -8)),
+  besonders("hair", "hairBangs", t("Pony", "Bangs"),
+    [t("ohne", "none"), t("halb", "half"), t("lang", "long")], 0, blick(1.57, 0, 8, 10)),
+  // Links und rechts im Bild, nicht von der Person aus.
+  besonders("hair", "hairParting", t("Scheitel", "Parting"),
+    [t("links", "left"), t("Mitte", "middle"), t("rechts", "right")], SCHEITELSTANDARD, blick(1.57, 0.3, 9.25, 10)),
+  besonders("eyebrows", "eyebrowsLength", t("Brauenlänge", "Eyebrows Length"),
+    [t("kurz", "short"), t("lang", "long")], 0.5, BRAUEN),
 ];
 
-/** So viele Regler hatten frühere Links: vor der Frisur, dann mit Länge und Wellen, dann mit der ganzen Frisur. */
-const ALTE_REGLER = [37, 39, 41];
+/** So viele Regler hatten frühere Links: vor der Frisur, mit Länge und Wellen, mit der ganzen Frisur, mit Alter bis Herkunft. */
+const ALTE_REGLER = [37, 39, 41, 53];
 
 export const REGLER_NACH_NAME = new Map(REGLER.map((r) => [r.name, r]));
 
@@ -273,6 +284,10 @@ export function zufallswerte(zufall: () => number = Math.random): Werte {
   werte.eyeColor = zufall();
   werte.hairLength = zufall() < 0.6 * werte.faceGender ? 0.3 * zufall() : 0.2 + 0.8 * zufall();
   werte.hairWaves = zufall();
+  if (zufall() < 0.15) werte.hairCoils = zufall() ** 0.5;
+  if (zufall() < 0.25) werte.hairBangs = zufall() ** 0.5;
+  werte.hairParting = zufall();
+  werte.eyebrowsLength = mitte();
   werte.hairStrands = 0.6 * zufall();
   werte.hairVolume = mitte();
   werte.eyebrowsColor = Math.min(1, Math.max(0, werte.hairColor + 0.2 * (zufall() - 0.6)));

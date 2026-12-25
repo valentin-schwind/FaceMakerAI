@@ -116,6 +116,12 @@ float kiBelegt = 0.0;
 #ifdef HAAR
 // Wie sicher eines der Bilder an der Stelle dieser Strähne Haut, Stoff oder Hintergrund zeigt.
 float kiKahl = 0.0;
+// Am Kiefer liegt neben dem Bart gleich der Hals. Dort zählt nur, was klar zur Kamera zeigt, sonst bekäme der Bart Risse.
+#ifdef BART
+  #define AB_ZUGEWANDT 0.3
+#else
+  #define AB_ZUGEWANDT 0.1
+#endif
 
 /** Bunter als das Modell, also Haut. */
 float kiHautfarbe(vec3 ki, vec3 modell) {
@@ -234,7 +240,7 @@ vec3 kiVonDerSeite(sampler2D portraet, sampler2D tiefe, vec4 p, float zugewandt,
     w *= kiFrei(tiefe, ort, p.w);
   #endif
   #ifdef HAAR
-    kiKahl = max(kiKahl, w * smoothstep(0.1, 0.3, zugewandt) * kiKeinHaar(portraet, ort, modell, modell));
+    kiKahl = max(kiKahl, w * smoothstep(AB_ZUGEWANDT, AB_ZUGEWANDT + 0.2, zugewandt) * kiKeinHaar(portraet, ort, modell, modell));
   #endif
   #ifdef HAUT
     float umher = kiUmher(tiefe, ort, p.w, 40.0);
@@ -311,7 +317,12 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
       vec3 hell = ki.rgb;
       for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) hell = max(hell, texture2D(portraet, ort + vec2(x, y) * nah).rgb);
       vec3 erwartet = min(modell * vorher / max(farbe, 0.02) * t, 1.0);
-      kiKahl = max(kiKahl, smoothstep(0.5, 1.0, ki.a) * sichtbar * (1.0 - geloest) * kiKeinHaar(portraet, ort, erwartet, modell));
+      #ifdef BART
+        float gilt = smoothstep(AB_ZUGEWANDT, AB_ZUGEWANDT + 0.2, zugewandt);
+      #else
+        float gilt = 1.0;
+      #endif
+      kiKahl = max(kiKahl, gilt * smoothstep(0.5, 1.0, ki.a) * sichtbar * (1.0 - geloest) * kiKeinHaar(portraet, ort, erwartet, modell));
       vec3 zuHell = hell - erwartet;
       float lose = 1.0 - smoothstep(0.6, 0.95, texture2D(ton, vec2(ort.x, (clamp(ort.y, 0.01, 0.99) + 1.0) / 4.0)).a);
       float dicht = mix(0.07, 0.16, smoothstep(0.08, 0.3, erwartet.r)); // helles Haar glänzt stärker
@@ -450,7 +461,11 @@ void main() {
       #endif
       #ifdef HAAR
         // Wo die Bilder kein Haar zeigen, stünde die Strähne als harter Strich vor der Haut. Dahinter ist sie schon richtig.
-        if (kiKahl * max(kiSeite[0], kiSeite[1]) * kiAnteil > 0.35) discard;
+        float gilt = max(kiSeite[0], kiSeite[1]);
+        #ifdef BART // auch in der Vorlage für die Seiten, sonst malt das Bildmodell die Borsten über dem Bart von vorn nach
+          gilt = max(gilt, haarPruefen * smoothstep(2.0, 16.0, kiSchraeg));
+        #endif
+        if (kiKahl * gilt * kiAnteil > 0.35) discard;
       #endif
       bild.rgb = mix(bild.rgb, ki.rgb, kiAnteil);
     #endif
