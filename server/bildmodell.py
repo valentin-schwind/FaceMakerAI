@@ -52,9 +52,6 @@ FALTEN = "80 years old, elderly, deeply wrinkled skin, forehead wrinkles, crow's
 BARTLAENGEN = ["clean-shaven", "very short beard stubble", "short trimmed {form}", "thick {form}", "very long {form}"]
 BARTFORMEN = ["moustache, clean-shaven chin and cheeks", "goatee and moustache, clean-shaven cheeks", "full beard"]
 EINZELNE = {
-    "skinFreckles": "many natural freckles across nose and cheeks",
-    "skinMoles": "several small dark moles on the face",
-    "skinScar": "one long healed scar across the cheek",
     "hairGrey": "natural grey hair",
     "originAfrican": "Black African facial features",
     "originEastAsian": "East Asian facial features",
@@ -199,7 +196,7 @@ class Bildmodell:
         seed: int | None = None, haare: Image.Image | None = None, stoff: Image.Image | None = None,
         linien: Image.Image | None = None,
     ) -> Image.Image:
-        """`linien` ist das Rendering ohne Sommersprossen, Stoppeln und Falten, aus ihm entstehen die Kanten."""
+        """`linien` ist das Rendering ohne Bartstoppeln, aus ihm entstehen die Kanten."""
         e = self.einstellungen
         # Das Modell rechnet in Achtelbildern, mit Vielfachen von 64 bleibt es auf der sicheren Seite.
         groesse = (BREITE, min(1024, max(256, 64 * round(BREITE * bild.height / bild.width / 64))))

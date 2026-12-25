@@ -31,7 +31,7 @@ class Auftrag(BaseModel):
     tiefe: Annotated[str, Field(max_length=MAX_BILD)]
     haare: Annotated[str | None, Field(max_length=MAX_BILD)] = None  # Haarmaske, weiß auf schwarz
     stoff: Annotated[str | None, Field(max_length=MAX_BILD)] = None  # dasselbe für den Pullover
-    linien: Annotated[str | None, Field(max_length=MAX_BILD)] = None  # Rendering ohne feine Hautdetails, für die Kanten
+    linien: Annotated[str | None, Field(max_length=MAX_BILD)] = None  # Rendering ohne Bartstoppeln, für die Kanten
     werte: Annotated[dict[str, Annotated[float, Field(ge=0, le=1)]], Field(max_length=64)]
     seed: Annotated[int, Field(ge=0, le=2**32 - 1)] = 7
 

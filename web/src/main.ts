@@ -127,7 +127,10 @@ async function starte(): Promise<void> {
   /** Das ganze KI-Porträt mit Hintergrund, zum Sichern. Auf dem 3D-Modell liegt eine freigestellte Kopie. */
   const kiFlaeche = document.createElement("canvas").getContext("2d")!;
   const kiAuflage = document.createElement("canvas").getContext("2d")!;
-  const schminke = (w: Werte) => ({ eyeColor: w.eyeColor, eyeShadow: w.eyeShadow, lipStick: w.lipStick, rouge: w.rouge });
+  const schminke = (w: Werte) => ({
+    eyeColor: w.eyeColor, eyeShadow: w.eyeShadow, lipStick: w.lipStick, rouge: w.rouge,
+    skinFreckles: w.skinFreckles, skinMoles: w.skinMoles, skinScar: w.skinScar,
+  });
   let geschminkt = "";
   const zeichneKi = () => {
     if (!kiBild) return;

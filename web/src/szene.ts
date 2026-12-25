@@ -6,7 +6,7 @@ import {
   SRGBColorSpace, Group, MeshStandardMaterial,
 } from "three";
 import { Bart, bartVon, waechst } from "./bart";
-import { HAARFORM, KOERPER, TEILE, TEXTUREN, ebenen, gewichte, iris, istHaar, ohneFeines, makeup, ohneMakeup, type Ebene, type Teil } from "./gesicht";
+import { HAARFORM, KOERPER, TEILE, TEXTUREN, ebenen, gewichte, iris, istHaar, ohneStoppeln, makeup, ohneMakeup, type Ebene, type Teil } from "./gesicht";
 import { Frisur, frisurVon } from "./frisur";
 import { baueNetze, merkeForm, type Netze } from "./modelle";
 import { REGLER, type Blick, type Gruppe, type Werte } from "./regler";
@@ -209,9 +209,9 @@ export class Gesichtsszene {
     this.zeichneBald();
   }
 
-  private wendeAn(werte: Werte, form = werte): void {
+  private wendeAn(werte: Werte): void {
     this.werte = werte;
-    const g = gewichte(form);
+    const g = gewichte(werte);
     for (const teil of KOERPER) this.netze[teil].verforme(g);
     this.frisur.forme(werte, g);
     this.bart.forme(werte, g);
@@ -407,10 +407,9 @@ export class Gesichtsszene {
 
   /** Vorlage für das Bildmodell: ungeschminkt, denn das Make-up kommt erst danach darüber. */
   vorlage(breite: number, werte: Werte, blick: Blick, hintergrund: number) {
-    const glatt = ohneFeines(werte);
-    const fein = Object.keys(werte).some((n) => glatt[n] !== werte[n]);
-    // Die Form gealterter Gesichter gehört auch in die Kanten, nur die Falten nicht.
-    const linien = fein ? this.mitWerten(ohneMakeup(glatt), () => this.aufnahme(breite, blick, hintergrund, false).bild, werte) : undefined;
+    const glatt = ohneStoppeln(werte);
+    const linien = glatt.beardLength !== werte.beardLength
+      ? this.mitWerten(ohneMakeup(glatt), () => this.aufnahme(breite, blick, hintergrund, false).bild) : undefined;
     return this.mitWerten(ohneMakeup(werte), () => ({
       linien,
       haare: this.haarmaske(breite, blick),
@@ -546,11 +545,11 @@ export class Gesichtsszene {
     this.zeichne();
   }
 
-  /** Führt etwas mit anderen Werten aus, auf Wunsch mit der Kopfform von `form`, und stellt danach den sichtbaren Stand wieder her. */
-  private mitWerten<T>(werte: Werte, tu: () => T, form = werte): T {
+  /** Führt etwas mit anderen Werten aus und stellt danach den sichtbaren Stand wieder her. */
+  private mitWerten<T>(werte: Werte, tu: () => T): T {
     const vorher = this.werte;
-    if (form === werte && JSON.stringify(vorher) === JSON.stringify(werte)) return tu();
-    this.wendeAn(werte, form);
+    if (JSON.stringify(vorher) === JSON.stringify(werte)) return tu();
+    this.wendeAn(werte);
     try {
       return tu();
     } finally {

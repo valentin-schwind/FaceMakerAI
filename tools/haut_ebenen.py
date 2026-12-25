@@ -6,8 +6,8 @@ Die Falten stammen aus zwei Bildern des Bildmodells (tools/vorlagen), einer alte
 den Landmarken auf das 3D-Gesicht gezogen, auf seine Textur zurückgeworfen und auf den Unterschied zur glatten Haut
 reduziert. Alles andere entsteht hier aus festen Zufallszahlen.
 
-  skin_age_female, skin_age_male, skin_scar    für die Mischung "hard-light", mittleres Grau ändert nichts
-  skin_freckles, skin_moles                    zum Multiplizieren
+  skin_age_female, skin_age_male               für die Mischung "hard-light", mittleres Grau ändert nichts
+  skin_freckles, skin_moles, skin_scar         zum Multiplizieren
   bartform                                     rot: wie dicht der Bart wächst, grün: ab welcher Bartform
   hair_grey                                    graues Haar
 """
@@ -121,11 +121,19 @@ def falten(gesicht: Gesicht, assets: Path, geschlecht: str, ort: np.ndarray) -> 
     maske *= (1 - weich(0.02, 0.5, lippen)) * (1 - 0.85 * weich(0.05, 0.6, brauen)) * (1 - weich(0.02, 0.35, haare))
     maske *= weich(0.95, 1.35, auge) * weich(0.9, 1.6, nasenloch) * weich(0.25, 0.6, frontal) * weich(-0.8, -0.68, py)
     maske *= np.where(py > -0.45, 1 - weich(0.34, 0.37, np.abs(px)), 1)  # ohne Ohren
+    # Zu den Schläfen hin und mitten auf der Wange zeigen die Bilder Schatten und Dellen statt Falten.
+    maske *= np.where(py > 0.06, 1 - weich(0.26, 0.33, np.abs(px)), 1)
+    maske *= 1 - 0.85 * np.exp(-(((np.abs(px) - 0.235) / 0.07) ** 2 + ((py + 0.115) / 0.055) ** 2) ** 2)
 
     # Verhältnis zur geglätteten Helligkeit: übrig bleiben Falten und Tränensäcke, nicht die Beleuchtung des Bildes.
     grob = verschwimme(hell, 20)
     verhaeltnis = np.clip(hell / grob, 0.25, 1.8)
     bild = cv2.remap(verhaeltnis, x.astype(np.float32) - 0.5, y.astype(np.float32) - 0.5, cv2.INTER_CUBIC)
+    # Die im Bild linke Hälfte zählt auf beiden Seiten am meisten, die rechte liegt im Schatten und hat Flecken statt Falten.
+    gespiegelt = bild[:, ::-1]
+    links = np.arange(KANTE) < KANTE / 2
+    anteil = np.where(links, 0.8, 0.2)
+    bild = bild * anteil + gespiegelt * (1 - anteil)
     # Gedämpft, denn das Bildmodell verstärkt dunkle Falten noch.
     bild = 1 + (np.clip(bild, 0.01, None) ** 0.62 - 1) * maske
     # hard-light: unter der Hälfte wird multipliziert, darüber aufgehellt
@@ -176,7 +184,7 @@ def sommersprossen(ort):
 
     zufall = np.random.default_rng(5)
     viele = flecken(ort, zufall, 1100, lambda r: r.uniform(0.9, 1.6) * r.uniform(0.9, 1.3), dichte, lambda r: r.uniform(0.2, 0.75))
-    return getoent(verschwimme(viele, 0.5), (0.62, 0.42, 0.30))
+    return getoent(verschwimme(viele, 0.5), (0.76, 0.46, 0.27))
 
 
 def muttermale(ort):
@@ -188,20 +196,20 @@ def muttermale(ort):
 
 
 def narbe(ort):
-    """Eine lange Narbe über die im Bild rechte Wange, mit hellem Grat und dunklen Rändern."""
+    """Eine lange Narbe über die im Bild rechte Wange, ein hellerer Grat zwischen dunklen Rändern."""
     x, y, z = np.moveaxis(np.nan_to_num(ort, nan=9), -1, 0)
     a, b = np.array([0.215, -0.06]), np.array([0.255, -0.36])
     richtung = (b - a) / np.linalg.norm(b - a)
     entlang = ((x - a[0]) * richtung[0] + (y - a[1]) * richtung[1]) / np.linalg.norm(b - a)
     quer = (x - a[0]) * richtung[1] - (y - a[1]) * richtung[0]
-    quer = quer + 0.012 * np.sin(entlang * 5) + 0.003 * np.sin(entlang * 23)
+    quer = quer + 0.01 * np.sin(entlang * 3)
     lang = weich(0, 0.12, entlang) * (1 - weich(0.85, 1, entlang)) * ((z > -0.3) & (z < 1))
     dick = 0.75 + 0.35 * np.sin(entlang * 9 + 1)
     grat = np.exp(-(quer / (0.0032 * dick)) ** 2) * lang
     rand = np.exp(-((np.abs(quer) - 0.007) / 0.0035) ** 2) * lang
-    hell = 0.5 + 0.17 * grat - 0.17 * rand
-    # rötlich wie verheilte Haut
-    return np.stack([hell + 0.05 * rand, hell - 0.05 * rand, hell - 0.04 * rand], -1)
+    # Zum Multiplizieren: der Grat bleibt hell und rosig, die Ränder werden dunkler. Nach außen läuft die Rötung aus.
+    rot = np.clip(0.9 * rand + 0.1 * grat + 0.25 * np.exp(-(quer / 0.014) ** 2) * lang, 0, 1)
+    return getoent(verschwimme(rot, 0.4), (0.74, 0.52, 0.48))
 
 
 def bartform(ort, assets):

@@ -13,7 +13,7 @@ const PUNKTE = 8;
 /** Zu den fünf Stufen des Reglers: Länge am Kinn. Ein Kopf ist etwa 1,3 hoch, 0,01 sind knapp 2 mm. */
 const LAENGEN = [0, 0.009, 0.045, 0.12, 0.36];
 /** Länger wird der Schnurrbart nicht, sonst verdeckt er den Mund. */
-const SCHNURRBART = 0.06;
+const SCHNURRBART = 0.048;
 
 const weich = (von: number, bis: number, x: number) => {
   const t = Math.max(0, Math.min(1, (x - von) / (bis - von)));
@@ -123,7 +123,7 @@ export class Bart {
       const [u, v] = [0, 1].map((k) => ecken.reduce((x, e, j) => x + uv.getComponent(e, k) * anteile[j], 0));
       const [dicht, ab] = wuchs(u, v);
       // Der Schnurrbart wächst auf kleiner Fläche und muss trotzdem decken.
-      if (dicht < 0.05 + 0.9 * zufall() || (ab > 0 && zufall() < 0.55)) continue;
+      if (dicht < 0.05 + 0.9 * zufall() || (ab > 0.12 && zufall() < 0.6)) continue;
       this.wurzeln.push({ ecken, anteile, dicht, ab, z: [zufall(), zufall(), zufall(), zufall()] });
     }
   }
@@ -158,16 +158,17 @@ export class Bart {
 
       // Dichte und Form schalten Haare einzeln ein und aus, die übrigen bleiben dabei an ihrem Platz.
       const da = laengste > 0 && w.z[0] < (0.12 + 0.88 * werte.beardDensity) * waechst(werte.beardShape, w.ab);
-      const mitte = w.ab === 0;
+      // Am Rand des Schnurrbarts geht `ab` in den Kinnbart über.
+      const mitte = w.ab < 0.12;
       const seite = Math.sign(p[0]) || 1;
       // An Wangen und Hals ist der Bart kürzer als am Kinn, wie nach dem Stutzen.
       const kuerzer = 1 - weich(0.03, 0.3, laengste) * 0.85 * weich(0.02, 0.28, Math.abs(p[0]));
       const amHals = weich(-0.6, -0.68, p[1]) * weich(0.03, 0.12, laengste);
       const l = da ? (mitte ? Math.min(SCHNURRBART, laengste) : laengste * kuerzer * (1 - 0.7 * amHals)) * (0.7 + 0.45 * w.z[1]) : 0;
       const fall = weich(0.01, 0.09, l);
-      const breite = da ? 0.0011 + 0.0009 * w.z[2] + 0.0009 * fall : 0;
+      const breite = da ? (mitte ? 1.25 : 1) * (0.0011 + 0.0009 * w.z[2] + 0.0009 * fall) : 0;
       const licht = 0.8 + 0.35 * w.z[3];
-      r[0] = n[0] * (1 - 0.35 * fall) + (mitte ? seite * 0.9 * fall : 0) + (w.z[2] - 0.5) * 0.5;
+      r[0] = n[0] * (1 - 0.35 * fall) + (mitte ? seite * 0.6 * fall : 0) + (w.z[2] - 0.5) * 0.5;
       r[1] = n[1] - 0.35 - 0.5 * fall;
       r[2] = n[2] + (w.z[3] - 0.5) * 0.3;
       // Lange Bärte laufen nach unten zusammen und wellen sich leicht.
@@ -205,7 +206,7 @@ export class Bart {
         p[0] += rx * schritt;
         p[1] += ry * schritt;
         p[2] += rz * schritt;
-        if (brust && p[1] < -0.6) p[2] = Math.max(p[2], brust(p[1]) + 0.02 + 0.05 * w.z[0]);
+        if (brust && amHals < 0.01 && p[1] < -0.6) p[2] = Math.max(p[2], brust(p[1]) + 0.02 + 0.05 * w.z[0]);
         r[0] = rx + (mitte ? 0 : -0.3 * zug * Math.sign(p[0]) * weich(0.02, 0.1, Math.abs(p[0]))) + welle * 0.5 * Math.cos(phase + 9 * t);
         r[1] = ry - zug;
         r[2] = rz + welle * 0.35 * Math.sin(phase + 9 * t);

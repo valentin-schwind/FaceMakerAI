@@ -84,8 +84,9 @@ FaceMaker zurückgekämmt, und Wellen, Strähnen und Volumen haben keine Wirkung
 
 Der Text allein bewirkt beim Bildmodell wenig, deshalb zeigt schon das 3D-Modell alle Merkmale. Falten sind eine
 Texturebene je Geschlecht, gewonnen aus zwei Bildern des Bildmodells (`tools/vorlagen`), dazu hängen Lider und
-Mundwinkel und die Lippen werden dünner. Der Bart besteht aus 16.000 einzelnen Haaren. Für die Kanten bekommt der Server ein zweites Rendering ohne
-Sommersprossen, Stoppeln und Falten, sonst würden daraus harte Striche. Jedes Merkmal hat einen eigenen Textabschnitt,
+Mundwinkel und die Lippen werden dünner. Der Bart besteht aus 16.000 einzelnen Haaren. Bei kurzen Bärten bekommt der Server für die Kanten ein zweites Rendering ohne
+Stoppeln, sonst würden daraus dunkle Krümel. Sommersprossen, Muttermale und Narbe legt die Seite wie das Make-up erst
+auf das fertige KI-Bild, sie wirken deshalb sofort. Jedes andere Merkmal hat einen eigenen Textabschnitt,
 der stufenlos einsetzt (`abschnitte` in `server/bildmodell.py`).
 
 Die Regler für die Herkunft ändern nur Gesichtszüge, nie die Hautfarbe. Null ist das europäische Durchschnittsgesicht der

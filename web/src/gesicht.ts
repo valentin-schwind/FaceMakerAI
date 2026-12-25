@@ -102,24 +102,33 @@ function ueberblendung(praefix: string, farben: string[], wert: number): Ebene[]
   ];
 }
 
+/**
+ * Farben, die auf der Haut liegen: Make-up, Sommersprossen, Muttermale und Narbe. Das Bildmodell schwächt oder vergröbert
+ * sie, deshalb kommen sie erst danach auf sein Bild und wirken ohne ein neues.
+ */
 export function makeup(w: Werte): Ebene[] {
   return [
+    { bild: "skin_freckles", deckkraft: w.skinFreckles, mischung: "multiply" },
+    { bild: "skin_moles", deckkraft: w.skinMoles, mischung: "multiply" },
+    { bild: "skin_scar", deckkraft: w.skinScar, mischung: "multiply" },
     { bild: "skin_eyeshadow", deckkraft: w.eyeShadow, mischung: "multiply" },
     { bild: "skin_lipstick", deckkraft: w.lipStick, mischung: "multiply" },
     { bild: "skin_rouge", deckkraft: w.rouge, mischung: "multiply" },
   ];
 }
 
-export const ohneMakeup = (w: Werte): Werte => ({ ...w, eyeShadow: 0, lipStick: 0, rouge: 0 });
+export const ohneMakeup = (w: Werte): Werte =>
+  ({ ...w, skinFreckles: 0, skinMoles: 0, skinScar: 0, eyeShadow: 0, lipStick: 0, rouge: 0 });
+
+/** Bis zur Stufe „kurz“ gelten Barthaare als Stoppeln. */
+const KURZER_BART = 0.5;
 
 /**
- * Dasselbe Gesicht ohne Sommersprossen, Muttermale, Narbe, Falten und Stoppeln. Als Kanten vorgegeben würde das
- * Bildmodell daraus harte Striche und Krümel machen, die Farben im Bild und der Text genügen ihm.
+ * Dasselbe Gesicht ohne Stoppeln, für die Kanten. Aus einzelnen Stoppeln würde das Bildmodell dort dunkle Krümel machen.
+ * Längere Bärte bleiben, denn ohne ihre Kanten scheint das Kinn durch.
  */
-export const ohneFeines = (w: Werte): Werte => ({
-  ...w, skinFreckles: 0, skinMoles: 0, skinScar: 0, faceAge: Math.min(w.faceAge, STANDARDALTER),
-  beardLength: Math.max(0, (w.beardLength - 0.25) / 0.75),
-});
+export const ohneStoppeln = (w: Werte): Werte =>
+  ({ ...w, beardLength: w.beardLength < KURZER_BART ? 0 : w.beardLength });
 
 /** Haarfarbe mit grauem Anteil darüber. */
 const haarfarbe = (w: Werte): Ebene[] =>
@@ -155,11 +164,8 @@ export function ebenen(teil: Teil, w: Werte): Ebene[] {
     normal("skin_noDetails_dark", 1 - 2 * w.skinColor);
     normal("skin_noDetails_bright", 2 * w.skinColor - 1);
     mal("skin_details", w.skinDetails);
-    mal("skin_freckles", w.skinFreckles);
-    mal("skin_moles", w.skinMoles);
     alle.push({ bild: "skin_age_female", deckkraft: gealtert(w) * (1 - w.faceGender), mischung: "hard-light" });
     alle.push({ bild: "skin_age_male", deckkraft: gealtert(w) * w.faceGender, mischung: "hard-light" });
-    alle.push({ bild: "skin_scar", deckkraft: w.skinScar, mischung: "hard-light" });
     normal("skin_male", w.faceGender);
     alle.push(bartschatten(w));
     alle.push(...haarfarbe(w));

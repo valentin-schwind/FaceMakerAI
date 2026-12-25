@@ -4,7 +4,7 @@ import { ANORDNUNG } from "../src/bedienfeld";
 import { HILFE } from "../src/hilfe";
 import { Bart, bartVon, waechst } from "../src/bart";
 import { Frisur, frisurVon } from "../src/frisur";
-import { ebenen, gewichte, HERKUNFT, KOERPER, ohneFeines, TEILE, TEXTUREN } from "../src/gesicht";
+import { ebenen, gewichte, HERKUNFT, KOERPER, ohneMakeup, ohneStoppeln, TEILE, TEXTUREN } from "../src/gesicht";
 import { baueNetze } from "../src/modelle";
 import { alsLink, ausLink, pruefeWerte, REGLER, standardwerte, zufallswerte, zwischenStufen, type Werte } from "../src/regler";
 
@@ -72,10 +72,15 @@ describe("Regler", () => {
     for (const [name, wert] of gewichte(w)) expect(wert, name).toBeLessThanOrEqual(1);
   });
 
-  it("geben für die Kanten nur feine Hautdetails weg", () => {
-    const w = { ...zufallswerte(), faceAge: 0.9, beardLength: 1, skinFreckles: 1 };
-    expect(ohneFeines(w)).toEqual({ ...w, faceAge: 1 / 6, skinFreckles: 0, skinMoles: 0, skinScar: 0 });
-    expect(ohneFeines(standardwerte())).toEqual(standardwerte());
+  it("geben dem Bildmodell nichts, was erst danach auf die Haut kommt", () => {
+    const w = { ...standardwerte(), skinFreckles: 1, skinMoles: 1, skinScar: 1, lipStick: 1, rouge: 1, eyeShadow: 1 };
+    expect(ohneMakeup(w)).toEqual(standardwerte());
+    expect(ebenen("face", w).length).toBe(ebenen("face", standardwerte()).length + 6);
+  });
+
+  it("lassen für die Kanten nur Stoppeln weg", () => {
+    const laenge = (beardLength: number) => ohneStoppeln({ ...standardwerte(), beardLength }).beardLength;
+    expect([0, 0.25, 0.49, 0.5, 1].map(laenge)).toEqual([0, 0, 0, 0.5, 1]);
   });
 
   it("treffen die Stufen genau und mischen dazwischen", () => {

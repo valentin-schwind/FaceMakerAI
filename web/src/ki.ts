@@ -12,7 +12,7 @@ export interface Vorlage {
   haare: string;
   /** Dasselbe für den Pullover. */
   stoff: string;
-  /** Das Bild ohne feine Hautdetails, falls es welche gibt. Daraus entstehen die Kanten. */
+  /** Das Bild ohne Stoppeln, falls es welche gibt. Daraus entstehen die Kanten. */
   linien?: string;
   werte: Record<string, number>;
   seed: number;

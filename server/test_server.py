@@ -101,9 +101,9 @@ def test_merkmale_setzen_stufenlos_ein():
     grund = {"faceGender": 1, "faceAge": 1 / 6, "hairGrey": 0, "beardDensity": 1, "beardShape": 0}
     assert abschnitte({}) == abschnitte(grund) == []  # ohne Merkmal bleibt der Text wie bisher
     assert abschnitte({"faceAge": 0}) == []  # unter 30 gibt es keine Falten
-    werte = {"faceAge": 1, "beardLength": 0.01, "beardShape": 0.3, "originAfrican": 0.4, "skinScar": 1}
-    (falten, _), (bart, barttexte), (narbe, _), (herkunft, _) = abschnitte(werte)
-    assert (falten, bart, narbe, herkunft) == pytest.approx((1, 0.04, 1, 0.4))
+    werte = {"faceAge": 1, "beardLength": 0.01, "beardShape": 0.3, "originAfrican": 0.4, "hairGrey": 1, "skinScar": 1}
+    (falten, _), (bart, barttexte), (grau, _), (herkunft, _) = abschnitte(werte)
+    assert (falten, bart, grau, herkunft) == pytest.approx((1, 0.04, 1, 0.4))
     assert sum(a for _, a in barttexte) == pytest.approx(1)
     (_, [(voll, _)]), = abschnitte({"faceGender": 1, "beardLength": 0.75})
     assert "adult man" in voll and "thick full beard" in voll
