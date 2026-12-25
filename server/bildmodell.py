@@ -349,7 +349,13 @@ class Bildmodell:
             ki = ImageChops.multiply(ki, flecken)
         if not seite and e.feinschliff:
             # Mit demselben Rauschen wie eben würden aus den Poren regelmäßige Schuppen.
-            ki = male(ki, e.feinschliff, e.schritte_feinschliff, vorgaben(*eigene), 0.5, neu=1)
+            # Ungewöhnliche Formen zöge es dabei wieder zum üblichen Gesicht zurück, dort gilt die Vorgabe strenger.
+            ki = male(
+                ki, zwischen((e.feinschliff, 0.2), extrem), e.schritte_feinschliff, vorgaben(*eigene),
+                zwischen((0.5, 1.0), extrem), neu=1)
+            punkte_ki = self._landmarken(ki) if punkte is not None else None
+            if punkte_ki is not None:
+                ki = angleichen.mund(ki, punkte_ki, punkte)
         if flecken is not None:
             # Große Flecken und die Narbe glättet das Modell dabei, ein Hauch davon kommt deshalb noch einmal darüber.
             ki = ImageChops.multiply(ki, Image.blend(Image.new("RGB", groesse, "white"), flecken, e.nachtrag_flecken))
