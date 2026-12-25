@@ -161,6 +161,18 @@ float kiOhneHaare(sampler2D portraet, sampler2D tiefe, vec2 ort, float abstand, 
   return 1.0 - nah * smoothstep(grenze, 1.8 * grenze, max(anders.r, max(anders.g, anders.b)));
 }
 
+/** Einzelne Haarspitzen vor dem Hals gehören nicht auf die Haut. Schmale dunkle Striche bekommen deshalb die Farbe daneben. */
+vec3 kiOhneStriche(sampler2D portraet, vec2 ort, vec2 weite, vec3 ki) {
+  vec4 daneben = vec4(0.0);
+  for (int i = 0; i < 24; i++) {
+    float winkel = 2.4 * float(i);
+    vec3 dort = texture2D(portraet, ort + sqrt((float(i) + 0.5) / 24.0) * vec2(cos(winkel), sin(winkel)) * weite).rgb;
+    daneben += vec4(dort, 1.0) * pow(max(dort.r - dort.b, 0.0) + 0.002, 4.0); // Haut ist wärmer als dunkles Haar und der Pullover
+  }
+  vec3 haut = daneben.rgb / daneben.a;
+  return mix(ki, haut, smoothstep(min(0.03, 0.08 * haut.g), min(0.07, 0.2 * haut.g), haut.g - ki.g));
+}
+
 /**
  * Verhältnis der Farben von KI-Porträt und 3D-Modell an dieser Stelle, leicht verwischt. Darin stecken auch die Schatten
  * des Porträts, so bleiben sie dort erhalten, wo das 3D-Modell übernimmt. Felder: Haut, Haare, Stoff, Hals.
@@ -187,9 +199,11 @@ vec3 kiVonDerSeite(sampler2D portraet, sampler2D tiefe, vec4 p, float zugewandt,
     w *= kiFrei(tiefe, ort, p.w);
   #endif
   #ifdef HAUT
+    float umher = kiUmher(tiefe, ort, p.w, 40.0);
     w *= kiOhneHaare(portraet, tiefe, ort, p.w, modell, 0.0);
+    ki.rgb = mix(ki.rgb, kiOhneStriche(portraet, ort, 20.0 / vec2(textureSize(tiefe, 0)), ki.rgb), vHals.x);
     // Wo im Bild das Haar davor hängt, läuft es weich aus. Sonst stünde dessen Umriss als Naht vor dem Ohr.
-    w *= smoothstep(0.5, 1.0, kiUmher(tiefe, ort, p.w, 40.0));
+    w *= smoothstep(0.5, 1.0, umher);
   #elif defined(HAAR) && !defined(BART)
     // Umgekehrt trifft manche Strähne im Bild auf Haut oder Stoff.
     vec3 zuHell = ki.rgb - modell;
@@ -266,6 +280,9 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
     ki.rgb = kiUmfaerben(ki.rgb, vorher, farbe, modell, t);
     vec3 ersatz = min(modell * t, 1.0);
     #ifdef HAUT
+      // Die gemalten Halsfalten des Modells sähen neben dem Bild wie Schmutz aus.
+      vec3 glatt = texture2D(tFarbe, vUv, 5.0).rgb / max(texture2D(tFarbe, vUv).rgb, 0.05);
+      ersatz = min(ersatz * mix(vec3(1.0), clamp(glatt, 1.0, 2.5), vHals.x), 1.0);
       // Auf der Schattenseite ist das Modell an der Schläfe fast schwarz, im Porträt nie. Dort, neben
       // den Augen, hilft die Haut weiter innen.
       // Ein Mittel aus vielen Stellen, einzelne Poren und Falten würden zu Streifen. Haut ist hell und warm, Augen

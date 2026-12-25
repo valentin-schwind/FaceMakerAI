@@ -57,6 +57,8 @@ interface Wurzel {
   seite: number;
   leit: number;
   phase: number;
+  /** 1 direkt am Haaransatz, 0 weiter innen. Am Rand sind die Haare dünn und manche ganz kurz. */
+  rand: number;
 }
 
 interface Form {
@@ -192,7 +194,7 @@ export class Frisur {
       if (a + b > 1) [a, b] = [1 - a, 1 - b];
       const anteile: [number, number, number] = [1 - a - b, a, b];
       const [u, v] = [0, 1].map((k) => d.reduce((s, e, j) => s + uv.getComponent(e, k) * anteile[j], 0));
-      if (deckung(u, v) < 0.8) return null;
+      if (deckung(u, v) < 0.3 + 0.6 * zufall()) return null;
       const p = new Vector3();
       d.forEach((e, j) => p.addScaledVector(ecke(e), anteile[j]));
       return { d, anteile, u, v, p };
@@ -209,7 +211,9 @@ export class Frisur {
       const { d, anteile, p } = bester;
       let { u, v } = bester;
       // Am Haaransatz ist die Textur zur Haut hin ausgeblichen, die Farbe kommt deshalb von etwas weiter oben.
+      let rand = 0;
       for (let i = 0; i < 12 && deckung(u, v - 0.02) < 0.99; i++) {
+        rand = Math.min(1, rand + 0.34);
         v += 0.01;
         u += 0.004 * Math.sign(u - 0.5);
       }
@@ -230,7 +234,7 @@ export class Frisur {
       const z = [zufall(), zufall(), zufall(), zufall()] as Wurzel["z"];
       const eigene = zufall() * 2 * Math.PI;
       const phase = leit === this.wurzeln.length ? eigene : this.wurzeln[leit].phase + (zufall() - 0.5) * 1.1;
-      this.wurzeln.push({ ecken: d, anteile, u, v, z, seite, leit, phase });
+      this.wurzeln.push({ ecken: d, anteile, u, v, z, seite, leit, phase, rand });
     }
   }
 
@@ -377,7 +381,9 @@ export class Frisur {
       if (offen) {
         // Kurzes Haar ist oben länger als an Seiten und Nacken, bei langem zählt nur, wo es endet.
         const oben = weich(0.15, 0.55, p[1]);
-        const hoechstens = laengste * (0.8 + 0.3 * w.z[1]) * (1 - 0.65 * (1 - oben) * (1 - weich(0.25, 0.45, laenge)));
+        const flaum = w.rand * weich(0.62, 0.7, w.z[3]);
+        const hoechstens = laengste * (0.8 + 0.3 * w.z[1]) * (1 - 0.65 * (1 - oben) * (1 - weich(0.25, 0.45, laenge)))
+          * (1 - flaum) + flaum * Math.min(laengste, 0.05 + 0.2 * w.z[1] * w.z[1]);
         // Vorn und an den Seiten ist langes Haar gestuft, sonst endet es wie abgeschnitten.
         const unten = ende + 0.28 * laenge * (w.z[1] - 0.35) + 0.3 * laenge * weich(-0.35, 0.05, p[2]) * w.z[3]
           + 0.12 * laenge * (this.wurzeln[w.leit].z[0] - 0.5);
@@ -492,7 +498,7 @@ export class Frisur {
       const hub = ausschlag * (0.7 + 0.5 * w.z[2]);
       // Jede Locke dreht sich in ihrem eigenen Takt, sonst sähe das Haar nach Kreppeisen aus.
       const eigen = Math.min(takt * (1 + locken * 0.7 * (this.wurzeln[w.leit].z[1] - 0.35)), (2 * Math.PI * PUNKTE) / (JE_LOCKE * Math.max(s, 0.01)));
-      const dicke = s > 0 ? 0.0035 + 0.004 * w.z[3] : 0;
+      const dicke = s > 0 ? (0.0035 + 0.004 * w.z[3]) * (1 - 0.6 * w.rand) : 0;
       // Tiefer liegende Strähnen bekommen weniger Licht.
       const licht = (0.78 + 0.22 * w.z[0]) * (0.9 + 0.2 * w.z[3]) * (1 + 0.4 * straehnen * (this.wurzeln[w.leit].z[3] - 0.5));
       for (let i = 0; i < PUNKTE; i++) {

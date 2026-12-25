@@ -81,6 +81,29 @@ function verwische(bild: Uint8ClampedArray, gewicht: (punkt: number) => number, 
   return summe;
 }
 
+/**
+ * Der Haaransatz der alten Texturen ist ein glatter Bogen. Hier wächst er über der Stirn unterschiedlich weit herab, in
+ * jeder Haarfarbe gleich. Zu den Schläfen hin läuft das aus.
+ */
+function belebeAnsatz(bild: ImageBitmap): Promise<ImageBitmap> {
+  const { width: b, height: h } = bild;
+  const f = neueFlaeche(b, h);
+  f.drawImage(bild, 0, 0);
+  const [oben, unten] = [Math.round(0.1 * h), Math.round(0.42 * h)];
+  f.clearRect(Math.round(0.3 * b), oben, Math.round(0.4 * b), unten - oben);
+  for (let x = Math.round(0.3 * b); x < Math.round(0.7 * b); x++) {
+    const u = (x + 0.5) / b - 0.5;
+    const auslauf = Math.min(1, (0.2 - Math.abs(u)) / 0.07);
+    const spitze = Math.exp(-(((u - 0.012) / 0.03) ** 2));
+    const wellig = 0.5 + 0.22 * Math.sin(41 * u + 1.3) + 0.16 * Math.sin(97 * u + 0.4) + 0.12 * Math.sin(233 * u + 2.1);
+    const tiefer = h * auslauf * (0.005 + 0.004 * spitze + 0.016 * wellig);
+    const ansatz = h * (0.22 + 2.2 * u * u + 0.03); // knapp unter dem Bogen, dort ist das Bild schon leer
+    f.drawImage(bild, x, oben, 1, ansatz - oben, x, oben, 1, ansatz + tiefer - oben);
+    f.drawImage(bild, x, ansatz, 1, unten - ansatz, x, ansatz + tiefer, 1, unten - ansatz - tiefer);
+  }
+  return createImageBitmap(f.canvas);
+}
+
 /** Haar- und Barttracht als Schlüssel. Ändert sie sich, gelten die Haare im letzten KI-Porträt nicht mehr. */
 const trachtVon = (w: Werte) => `${frisurVon(w)}|${bartVon(w)}`;
 
@@ -208,7 +231,8 @@ export class Gesichtsszene {
       zaehle(hole("modelle.json").then((a) => a.json())),
       zaehle(hole("modelle.bin").then((a) => a.arrayBuffer())),
       ...TEXTUREN.map((n) =>
-        zaehle(hole(`texturen/${n}.webp`).then((a) => a.blob()).then((b) => createImageBitmap(b)))),
+        zaehle(hole(`texturen/${n}.webp`).then((a) => a.blob()).then((b) => createImageBitmap(b))
+          .then((b) => (n.startsWith("hair_") ? belebeAnsatz(b) : b)))),
     ]);
     const nachName = new Map(TEXTUREN.map((n, i) => [n, bilder[i] as ImageBitmap]));
     return new Gesichtsszene(leinwand, baueNetze(angaben, daten as ArrayBuffer), nachName);
