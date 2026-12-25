@@ -82,7 +82,8 @@ Drehen und Verformen geht es mit, neue Farben werden darauf übertragen, und das
 Ruhen die Regler eine halbe Sekunde, rechnet der Server im Hintergrund noch je ein Bild für die linke und die rechte
 Seite. Grundlage ist der gedrehte Kopf, auf dem schon das Gesicht von vorn liegt. Wo es unverzerrt aufliegt, bleibt es
 unverändert, neu entstehen nur Schläfe, Wange, Ohr, Haare und Hals. Das Drehen selbst löst keine Rechnung aus. Solange
-die Seiten fehlen, zeigen schräge Stellen die Farben des 3D-Modells, an das KI-Bild angeglichen.
+die Seiten fehlen, zeigen schräge Stellen die Farben des 3D-Modells, an das KI-Bild angeglichen. Strähnen, an deren Stelle
+die Bilder Haut zeigen, fallen beim Drehen weg, sonst stünden sie dort als harte Borsten.
 
 Die Kamera dreht sich höchstens 45 Grad zur Seite und 30 Grad nach oben und unten, dahinter wirken die Augen verzerrt.
 

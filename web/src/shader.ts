@@ -90,7 +90,7 @@ uniform sampler2D tHaarform;
 uniform float kiAnteil;
 uniform float kiBlende;
 uniform float kiSchraeg;
-uniform float haarPruefen; // 0 bei Stoppeln: Dort darf zwischen den Haaren des Porträts Haut zu sehen sein
+uniform float haarPruefen; // 0 bei Stoppeln: Dort darf zwischen den Haaren des Porträts Haut zu sehen sein. Bei Haut: 1, wenn darauf ein Bart liegt
 uniform sampler2D tKiSeite[2]; // der gedrehte Kopf, links und rechts
 uniform sampler2D tKiSeiteTiefe[2];
 uniform bool kiLinks; // zeigt die Kamera eher die linke Seite?
@@ -113,6 +113,32 @@ varying float vStelle;
 
 // Wie viel von dieser Stelle aus einem der KI-Bilder kommt.
 float kiBelegt = 0.0;
+#ifdef HAAR
+// Wie sicher eines der Bilder an der Stelle dieser Strähne Haut, Stoff oder Hintergrund zeigt.
+float kiKahl = 0.0;
+
+/** Bunter als das Modell, also Haut. */
+float kiHautfarbe(vec3 ki, vec3 modell) {
+  float bunt = (ki.r - ki.b) / max(ki.r, 0.05) - (modell.r - modell.b) / max(modell.r, 0.05);
+  return smoothstep(0.14, 0.24, bunt) * smoothstep(0.25, 0.4, ki.r);
+}
+
+/**
+ * Ist das hier kein Haar? Es ist viel heller als erwartet oder hat die Farbe von Haut. Die Umgebung zählt mit, sonst
+ * blieben von einer Strähne einzelne Krümel stehen.
+ */
+float kiKeinHaar(sampler2D portraet, vec2 ort, vec3 erwartet, vec3 modell) {
+  float grenze = mix(0.08, 0.2, smoothstep(0.08, 0.4, erwartet.r)); // helles Haar glänzt stärker
+  float kahl = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec2 daneben = 5.0 / vec2(textureSize(portraet, 0)) * vec2(i < 2 ? -1.0 : 1.0, i % 2 == 0 ? -1.0 : 1.0);
+    vec3 ki = texture2D(portraet, ort + daneben, 2.0).rgb;
+    vec3 zuHell = ki - erwartet;
+    kahl = max(kahl, max(kiHautfarbe(ki, modell), smoothstep(grenze, grenze + 0.06, min(zuHell.r, min(zuHell.g, zuHell.b)))));
+  }
+  return kahl;
+}
+#endif
 
 /** War diese Stelle im KI-Porträt zu sehen? 0 heißt verdeckt. */
 float kiOffen(sampler2D tiefe, vec2 ort, float abstand, float weite) {
@@ -137,6 +163,15 @@ float kiUmher(sampler2D tiefe, vec2 ort, float abstand, float weite) {
   }
   return frei / 32.0;
 }
+
+#ifdef HAUT
+/** Dicht unter dem Bart gilt das Bild auch, wenn das Modell Haare davor hat: Es zeigt dort diese Haare oder die Haut dazwischen. */
+float kiUnterBart(sampler2D tiefe, vec2 ort, float abstand) {
+  if (haarPruefen <= 0.0) return 0.0;
+  float vorn = KI_NAH * KI_FERN / (KI_FERN - texture2D(tiefe, ort).r * (KI_FERN - KI_NAH));
+  return haarPruefen * (1.0 - vHals.x) * (1.0 - smoothstep(12.0, 18.0, abstand - vorn));
+}
+#endif
 
 float kiFrei(sampler2D tiefe, vec2 ort, float abstand) {
   return smoothstep(0.35, 0.95, kiOffen(tiefe, ort, abstand, 2.0));
@@ -198,6 +233,9 @@ vec3 kiVonDerSeite(sampler2D portraet, sampler2D tiefe, vec4 p, float zugewandt,
   #ifndef BART // hinter einem Barthaar kommt nur das nächste, da ist die Farbe davor genauso gut
     w *= kiFrei(tiefe, ort, p.w);
   #endif
+  #ifdef HAAR
+    kiKahl = max(kiKahl, w * smoothstep(0.1, 0.3, zugewandt) * kiKeinHaar(portraet, ort, modell, modell));
+  #endif
   #ifdef HAUT
     float umher = kiUmher(tiefe, ort, p.w, 40.0);
     w *= kiOhneHaare(portraet, tiefe, ort, p.w, modell, 0.0);
@@ -205,6 +243,7 @@ vec3 kiVonDerSeite(sampler2D portraet, sampler2D tiefe, vec4 p, float zugewandt,
     // Wo im Bild das Haar davor hängt, läuft es weich aus. Sonst stünde dessen Umriss als Naht vor dem Ohr.
     w *= smoothstep(0.5, 1.0, umher);
     // Vom Hals zeigt es hinter langen Haaren oft nur ein kleines Stück, dessen Rand als gezackter Streifen auffiele.
+    w = max(w, anteil * smoothstep(0.5, 0.95, ki.a) * kiUnterBart(tiefe, ort, p.w));
     if (vHals.x > 0.0) w *= mix(1.0, smoothstep(0.75, 1.0, kiUmher(tiefe, ort, p.w, 100.0)), vHals.x);
   #elif defined(HAAR) && !defined(BART)
     // Umgekehrt trifft manche Strähne im Bild auf Haut oder Stoff.
@@ -255,6 +294,7 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
     float sichtbar = kiFrei(tiefe, ort, p.w) * smoothstep(0.05, 0.3, zugewandt);
     #ifdef HAUT
       sichtbar *= kiOhneHaare(portraet, tiefe, ort, p.w, modell, (1.0 - haar) * (1.0 - smoothstep(0.4, 0.7, zugewandt)));
+      sichtbar = max(sichtbar, kiUnterBart(tiefe, ort, p.w) * smoothstep(0.05, 0.3, zugewandt));
     #endif
     #ifdef BART
       sichtbar = frontal = 1.0;
@@ -271,6 +311,7 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
       vec3 hell = ki.rgb;
       for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) hell = max(hell, texture2D(portraet, ort + vec2(x, y) * nah).rgb);
       vec3 erwartet = min(modell * vorher / max(farbe, 0.02) * t, 1.0);
+      kiKahl = max(kiKahl, smoothstep(0.5, 1.0, ki.a) * sichtbar * (1.0 - geloest) * kiKeinHaar(portraet, ort, erwartet, modell));
       vec3 zuHell = hell - erwartet;
       float lose = 1.0 - smoothstep(0.6, 0.95, texture2D(ton, vec2(ort.x, (clamp(ort.y, 0.01, 0.99) + 1.0) / 4.0)).a);
       float dicht = mix(0.07, 0.16, smoothstep(0.08, 0.3, erwartet.r)); // helles Haar glänzt stärker
@@ -406,6 +447,10 @@ void main() {
       #ifdef BART
         // Auf der Haut darunter liegt der Bart des KI-Bilds. Haare, die keins zeigt, stünden dort nur als harte Borsten.
         if (kiBelegt < 0.5 && max(kiSeite[0], kiSeite[1]) * kiAnteil > 0.5) discard;
+      #endif
+      #ifdef HAAR
+        // Wo die Bilder kein Haar zeigen, stünde die Strähne als harter Strich vor der Haut. Dahinter ist sie schon richtig.
+        if (kiKahl * max(kiSeite[0], kiSeite[1]) * kiAnteil > 0.35) discard;
       #endif
       bild.rgb = mix(bild.rgb, ki.rgb, kiAnteil);
     #endif

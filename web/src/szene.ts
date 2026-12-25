@@ -775,7 +775,7 @@ export class Gesichtsszene {
     material.uniforms.tFarbe = { value: this.texturen[teil] };
     material.uniforms.tRelief = { value: relief };
     Object.assign(material.uniforms, this.ki, { tKiFarbe: this.kiFarben[teil] });
-    material.uniforms.haarPruefen = teil === "beard" ? this.bartPruefen : { value: 1 };
+    material.uniforms.haarPruefen = teil === "beard" || teil === "face" ? this.bartPruefen : { value: 1 };
     this.masken[teil] = new ShaderMaterial({
       vertexShader: MASKE_VERTEX, fragmentShader: MASKE_FRAGMENT, side: DoubleSide, defines: m.defines, uniforms: { tHaarform: this.ki.tHaarform, nurHals: this.nurHals },
     });
