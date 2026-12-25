@@ -60,8 +60,11 @@ MITTE = {"faceGender", "skinColor", "hairColor"}
 # Die Zahl allein lässt das Modell jünger aussehen, deshalb steht das Alter dreimal im Text.
 ALTERSWORT = ["young", "", "", "middle-aged", "elderly", "elderly", "very old"]
 FALTEN = [
-    "", "", "fine lines around the eyes", "wrinkled forehead, crow's feet", "wrinkled face, sagging jowls, deep nasolabial folds, crow's feet",
-    "deeply wrinkled old face, sagging skin, eye bags", "very deeply wrinkled old face, sagging skin, age spots"]
+    "", "", "fine lines around the eyes", "forehead lines, fine crow's feet",
+    "wrinkled skin, fine crow's feet, forehead lines, nasolabial folds, sagging jowls",
+    "deeply wrinkled skin, fine crow's feet, forehead lines, sagging jowls, eye bags",
+    "very deeply wrinkled skin, fine crow's feet, forehead lines, sagging skin, age spots"
+]
 
 AUGENHOEHE = 0.42  # in der Vorlage, von oben gemessen
 
@@ -74,17 +77,25 @@ FORMEN = [
 
 @dataclass(frozen=True)
 class Einstellungen:
-    # Wie weit sich das Bild vom Startbild lösen darf: bis 30, mit etwa 60 und mit 80 Jahren. Feine Falten glättet das Modell
-    # bei zu viel Freiheit weg, tiefe sähen bei zu wenig gemalt aus. In der Seite steckt schon das fertige Gesicht von vorn,
-    # deshalb genügt dort weniger.
-    staerke: tuple[float, float, float] = (0.75, 0.55, 0.70)
-    staerke_seite: tuple[float, float, float] = (0.5, 0.38, 0.45)
+    # Wie weit sich das Bild vom Startbild lösen darf: bis 30, mit etwa 60 und mit 80 Jahren. Bei zu wenig Freiheit malt das
+    # Modell die Falten des Renderings als Striche nach. In der Seite steckt schon das fertige Gesicht von vorn, deshalb
+    # genügt dort weniger.
+    staerke: tuple[float, float, float] = (0.75, 0.8, 0.62)
+    staerke_seite: tuple[float, float, float] = (0.6, 0.6, 0.6)
+    staerke_gekaemmt: float = 0.5  # höchstens so viel Freiheit an den Seiten von zurückgekämmtem Haar
     staerke_extrem: float = 0.62  # höchstens so viel Freiheit bei einer Form ganz am Ende der Regler
-    staerke_flecken: float = 0.25  # wie frei Sommersprossen, Muttermale und Narbe in die Haut eingearbeitet werden
+    # Danach zeichnet das Modell das Bild von vorn noch einmal leicht nach. Erst dabei entstehen Poren und einzelne Haare,
+    # und Sommersprossen, Muttermale und Narbe wachsen in die Haut ein.
+    feinschliff: float = 0.35
+    # Mit etwa 60 und mit 80 Jahren wird das Startbild um so viele Bildpunkte weichgezeichnet. Ab etwa 60 beschreibt der Text
+    # ein um diesen Anteil des Reglers älteres Gesicht, und sein Unterschied zu einem mit 30 Jahren zählt um so viel mehr.
+    falten_weich: tuple[float, float] = (1.2, 0.5)
+    text_aelter: float = 0.3
+    text_betont: float = 0.5
     nachtrag_flecken: float = 0.5
     schritte: int = 6
     schritte_seite: int = 5
-    schritte_flecken: int = 2
+    schritte_feinschliff: int = 3
     # Übliche und extreme Form: wie streng Tiefenkarte und Kanten gelten und ab wann das Modell frei zeichnet.
     tiefe: tuple[float, float] = (0.5, 0.7)
     kanten: tuple[float, float] = (0.75, 0.9)
@@ -111,8 +122,8 @@ def beschreibe(stufen: dict[str, int]) -> str:
         w["beardLength"].format(farbe=farbe, form=w["beardShape"]),
         w["skinFreckles"], w["skinMoles"], w["skinScar"], f"{w['eyeColor']} eyes"]
     return (
-        f"photo of an {person}, {w['faceAge']} years old, " + ", ".join(filter(None, merkmale))
-        + ", neutral expression, plain dark grey background, grey sweatshirt, soft window light, unretouched")
+        f"raw photo of an {person}, {w['faceAge']} years old, visible skin pores, " + ", ".join(filter(None, merkmale))
+        + ", neutral expression, plain dark grey background, grey sweatshirt, window light")
 
 
 def beschreibungen(werte: dict[str, float]) -> list[tuple[str, float]]:
@@ -161,13 +172,11 @@ class Zeitplan(EulerAncestralDiscreteScheduler):
 
 def kantenbild(
     bild: Image.Image, ohne: np.ndarray | None = None, haare: np.ndarray | None = None, tief: float = 0,
-    locken: float = 0,
 ) -> Image.Image:
     """Die Linien des Renderings, außer dort, wo die Maske `ohne` deckt. Das Weichzeichnen hält Poren und Hautflecken heraus.
 
     Tiefe Falten und graue Barthaare gäben harte Linien, das Gesicht sähe gemalt aus. Je größer `tief`, desto mehr davon
     bleibt dem Modell überlassen. Das Haar auf dem Kopf behält seine Linien, sonst verschwindet es.
-    Bei `locken` bleiben auch die Linien unter `ohne` stehen, entsprechend schwächer.
     """
     grau = np.array(bild.convert("L"))
 
@@ -180,15 +189,12 @@ def kantenbild(
         kopfhaar[round(AUGENHOEHE * len(haare)):] = False
         kanten[kopfhaar] = linien(0)[kopfhaar]
     if ohne is not None:
-        verdeckt = cv2.dilate(ohne, np.ones((9, 9))) > 0.15
-        kanten[verdeckt] = (kanten[verdeckt] * locken).astype(np.uint8)
+        kanten[cv2.dilate(ohne, np.ones((9, 9))) > 0.15] = 0
     return Image.fromarray(kanten).convert("RGB")
 
 
 def verwische(bild: Image.Image, maske: np.ndarray, radius: float) -> Image.Image:
     """Zeichnet nur weich, wo die Maske deckt."""
-    if radius < 0.1:
-        return bild
     punkte = np.array(bild.convert("RGB")).astype(np.float32)
     deckung = cv2.GaussianBlur(maske, (0, 0), 6)[..., None]
     return Image.fromarray((punkte * (1 - deckung) + cv2.GaussianBlur(punkte, (0, 0), radius) * deckung).round().astype(np.uint8))
@@ -264,49 +270,69 @@ class Bildmodell:
         rendering, umriss = lies(bild, "RGB"), lies(tiefe, "RGB")
         linien = lies(linien, "RGB") if linien is not None else rendering
         maske = np.array(lies(haare, "L")).astype(np.float32) / 255 if haare is not None else None
-        # Die Strähnen des Renderings sind dicker als Haare. Offenes Haar soll nur Farbe und Verlauf von ihnen haben und
-        # Locken auch ihre Form. Seinen genauen Umriss zeichnet das Modell, sonst sitzt es wie eine Perücke.
+        # Die Strähnen des Renderings sind dicker als Haare. Offenes Haar soll nur Farbe, Form und Verlauf von ihnen haben,
+        # auch keine Kanten. Sonst malt das Modell sie Strich für Strich nach, und das Bild sieht gezeichnet aus.
         offen = maske if werte.get("hairLength", 0) > 0 else None
-        start = rendering if offen is None or seite else verwische(rendering, offen, min(1.0, 2.5 * (1 - werte.get("hairWaves", 0))))
+        if seite and maske is not None and offen is None:  # nur der Bart, zurückgekämmtes Haar ginge dabei verloren
+            offen = maske.copy()
+            offen[:round(AUGENHOEHE * len(offen))] = 0
+        weiches = offen if seite else maske
+        start = rendering if weiches is None else verwische(rendering, weiches, 1.8)
         tiefe = umriss if offen is None else verwische(umriss, cv2.dilate(offen, np.ones((15, 15))), 14)
         punkte = None if seite else self._landmarken(rendering)
+        eigene = (tiefe, linien)  # mit dem eigenen Mund, der gilt für den Feinschliff
         if punkte is not None:
             start, tiefe, linien = angleichen.ueblicher_mund([start, tiefe, linien], punkte)
-        worte, ganzes = self._textvektor(werte)
         alt = max(0.0, (werte.get("faceAge", STANDARDALTER) - STANDARDALTER) / (1 - STANDARDALTER))
-        tief = max(0.0, (alt - 0.6) / 0.4)
+        tief = min(1.0, alt / 0.6)
+        im_text = min(1.0, werte.get("faceAge", STANDARDALTER) + e.text_aelter * tief)
+        worte, ganzes = self._textvektor({**werte, "faceAge": im_text})
+        if alt > 0:
+            jung = self._textvektor({**werte, "faceAge": STANDARDALTER})
+            worte, ganzes = (a + e.text_betont * tief * (a - j) for a, j in zip((worte, ganzes), jung))
+            # Falten nur als weiche Schatten, als Striche sähen sie wie auf junge Haut gemalt aus.
+            weite = float(np.interp(alt, (0, 0.6, 1), (0.3, *e.falten_weich)))
+            start = verwische(start, np.ones((start.height, start.width), np.float32), weite)
         extrem = anteil_extrem(werte)
 
         def zwischen(paar: tuple[float, float], anteil: float) -> float:
             return paar[0] + (paar[1] - paar[0]) * anteil
 
-        vorgaben = [tiefe, kantenbild(linien, offen, maske, tief, max(0.15, werte.get("hairWaves", 0) - 0.5))]
+        def vorgaben(tiefe: Image.Image, linien: Image.Image) -> list[Image.Image]:
+            return [tiefe, kantenbild(linien, offen, maske, tief)]
 
-        def male(anfang: Image.Image, staerke: float, schritte: int) -> Image.Image:
+        def male(
+            anfang: Image.Image, staerke: float, schritte: int, steuerung: list[Image.Image], bis: float = 1.0, neu: int = 0,
+        ) -> Image.Image:
             self.pipe.scheduler.beginn = staerke
             return self.pipe(
                 prompt_embeds=worte,
                 pooled_prompt_embeds=ganzes,
                 image=anfang,
-                control_image=vorgaben,
+                control_image=steuerung,
                 control_mode=[TIEFE, KANTEN],
                 strength=1.0,  # den Anfang bestimmt der Zeitplan
                 num_inference_steps=schritte,
                 guidance_scale=1.0,
-                controlnet_conditioning_scale=[zwischen(e.tiefe, extrem), min(1.0, zwischen(e.kanten, extrem) + 0.15 * min(alt / 0.6, 1 - tief))],
-                control_guidance_end=zwischen(e.steuerung_bis, extrem),
+                controlnet_conditioning_scale=[zwischen(e.tiefe, extrem), zwischen(e.kanten, extrem)],
+                control_guidance_end=zwischen(e.steuerung_bis, extrem) * bis,
                 # Der Zufall kommt immer von der CPU, dann liefert jeder Rechner dasselbe Startrauschen.
-                generator=torch.Generator("cpu").manual_seed(e.seed if seed is None else seed),
+                generator=torch.Generator("cpu").manual_seed((e.seed if seed is None else seed) + neu),
             ).images[0]
 
         staerke = float(np.interp(alt, (0, 0.6, 1), e.staerke_seite if seite else e.staerke))
         staerke = min(staerke, zwischen((staerke, e.staerke_extrem), extrem))
-        ki = male(start, staerke, e.schritte_seite if seite else e.schritte)
+        gekaemmt = seite and maske is not None and offen is not maske
+        if gekaemmt:  # sonst wird aus zurückgekämmtem Haar eine Glatze
+            staerke = min(staerke, e.staerke_gekaemmt)
+        ki = male(start, staerke, e.schritte_seite if seite else e.schritte, vorgaben(tiefe, linien))
         if seite:
             haut = (np.array(umriss.convert("L")) > 2).astype(np.float32)
             for andere in (maske, np.array(lies(stoff, "L")).astype(np.float32) / 255 if stoff is not None else None):
                 haut = haut if andere is None else haut * (1 - andere)
             ki = angleichen.ton(ki, start, haut)
+            if gekaemmt:
+                ki = angleichen.ton(ki, start, maske - offen, 1.0)
             if any(werte.get(name, 0) > 0 for name in ("skinFreckles", "skinMoles", "skinScar")):
                 ki = angleichen.flecken(ki, start, haut)
             if offen is not None:  # nur zusammenhängendes Haar, zwischen Barthaaren käme der Ton der Haut dazu
@@ -318,11 +344,16 @@ class Bildmodell:
             ki = angleichen.mund(ki, punkte_ki, punkte)
         if flecken is not None:
             flecken = lies(flecken, "RGB")
-            ki = male(ImageChops.multiply(ki, flecken), e.staerke_flecken, e.schritte_flecken)
-            # Große Flecken und die Narbe glättet das Modell dabei wieder, ein Hauch davon kommt deshalb noch einmal darüber.
+            ki = ImageChops.multiply(ki, flecken)
+        if not seite and e.feinschliff:
+            # Mit demselben Rauschen wie eben würden aus den Poren regelmäßige Schuppen.
+            ki = male(ki, e.feinschliff, e.schritte_feinschliff, vorgaben(*eigene), 0.5, neu=1)
+        if flecken is not None:
+            # Große Flecken und die Narbe glättet das Modell dabei, ein Hauch davon kommt deshalb noch einmal darüber.
             ki = ImageChops.multiply(ki, Image.blend(Image.new("RGB", groesse, "white"), flecken, e.nachtrag_flecken))
         if stoff is not None:
             ki = angleichen.stoff(ki, rendering, lies(stoff, "RGB"))
+        ki = angleichen.freistellen(ki, umriss, maske)
         if offen is not None and not seite:  # die Seiten richten sich schon nach dem Bild von vorn
             ki = angleichen.haarfarbe(ki, rendering, offen)
-        return angleichen.freistellen(ki, umriss, maske)
+        return ki

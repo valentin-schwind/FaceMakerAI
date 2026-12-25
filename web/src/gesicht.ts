@@ -24,10 +24,10 @@ const IRIS = ["black", "brown", "amber", "green", "blue", "brightblue", "grey"];
 /** Wie weit das Gesicht über 30 Jahre hinaus gealtert ist, von 0 bis 1 (80 Jahre). */
 export const gealtert = (w: Werte): number => Math.max(0, (w.faceAge - STANDARDALTER) / (1 - STANDARDALTER));
 
-/** Mit 80 Jahren: Lider und Mundwinkel hängen, Lippen werden dünner, Nase und Ohren länger. Die Falten sind eine Textur. */
+/** Mit 80 Jahren: Lider und Mundwinkel hängen, Lippen werden dünner, Nase und Ohren länger, Wangen und Kiefer erschlaffen. Die Falten sind eine Textur. */
 const ALTERSFORM: Record<string, number> = {
   eyes_droopy: 0.45, eyes_slim: 0.35, eyes_cavernous: 0.25, lips_thin: 0.45, lips_downturned: 0.4, nose_long: 0.25,
-  ears_big: 0.5, cheeks_scraggy: 0.2, chin_square: 0.25,
+  ears_big: 0.5, cheeks_scraggy: 0.2, chin_square: 0.25, gesicht_alt: 1,
 };
 
 /**

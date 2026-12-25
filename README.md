@@ -59,12 +59,16 @@ Anmeldung gibt es nicht.
 ### Wie das KI-Gesicht entsteht
 
 Die Seite schickt das gerenderte Gesicht und seine Tiefenkarte an den Server. Stable Diffusion XL (RealVisXL Lightning)
-macht daraus in sechs Schritten ein Foto von 896 × 1120 Punkten. Die Tiefenkarte hält dabei die Kopfform fest, die Kanten
+macht daraus in sechs Schritten ein Foto von 896 × 1120 Punkten und zeichnet das Bild von vorn danach in drei Schritten
+noch einmal leicht nach. Erst dabei entstehen Poren und einzelne Haare. Die Tiefenkarte hält die Kopfform fest, die Kanten
 des Renderings Mund, Brauen und Lider. Alle Merkmale stehen zusätzlich in einem Satz. Zwischen zwei Stufen eines Reglers
-werden die Textvektoren gemischt, so ändert sich das Bild stufenlos (`beschreibungen` in `server/bildmodell.py`). Bei
-älteren Gesichtern und nahe den Enden der Formregler darf sich das Bild weniger vom Rendering lösen. Sonst glättet das
-Modell die Falten und zieht ungewöhnliche Formen zum üblichen Gesicht zurück. Tiefe Falten stehen dabei nur schwach in den
-Kanten, als harte Linien sähen sie gemalt aus.
+werden die Textvektoren gemischt, so ändert sich das Bild stufenlos (`beschreibungen` in `server/bildmodell.py`). Nahe den
+Enden der Formregler darf sich das Bild weniger vom Rendering lösen, sonst zieht das Modell ungewöhnliche Formen zum
+üblichen Gesicht zurück.
+
+Was das Rendering als Strich zeigt, malt das Modell als Strich nach, dann sieht das Foto gezeichnet aus. Deshalb kommen
+Haare und Falten weichgezeichnet und fast ohne Kanten an. Falten zeichnet das Modell nach dem Text, der dafür ein etwas
+älteres Gesicht beschreibt und den Unterschied zu einem jungen verstärkt.
 
 Make-up und Augenfarbe schwächt das Modell stark ab, deshalb legt die Seite sie danach aus dem 3D-Modell darüber.
 Make-up wirkt so ohne neues Bild. Sehr schmale und breite Münder zieht das Modell zur Mitte zurück, der Server verschiebt
@@ -90,11 +94,11 @@ FaceMaker zurückgekämmt, und Wellen, Strähnen und Volumen haben keine Wirkung
 ### Alter, Haut, Bart und Herkunft
 
 Der Text allein bewirkt beim Bildmodell wenig, deshalb zeigt schon das 3D-Modell alle Merkmale. Falten sind eine
-Texturebene je Geschlecht, gewonnen aus zwei Bildern eines Bildmodells (`tools/vorlagen`), dazu hängen Lider und
-Mundwinkel und die Lippen werden dünner. Der Bart besteht aus 16.000 einzelnen Haaren. Bei kurzen Bärten bekommt der
+Texturebene je Geschlecht, gewonnen aus zwei Bildern eines Bildmodells (`tools/vorlagen`), dazu hängen Lider,
+Mundwinkel und Wangen, der Kiefer wird weicher und die Lippen dünner. Der Bart besteht aus 16.000 einzelnen Haaren. Bei kurzen Bärten bekommt der
 Server für die Kanten ein zweites Rendering ohne Stoppeln, sonst würden daraus dunkle Krümel. Sommersprossen, Muttermale
-und Narbe lässt das Modell fast ganz weg. Der Server legt sie auf das fertige Gesicht und arbeitet sie in einem zweiten,
-schwachen Durchgang in die Haut ein.
+und Narbe lässt das Modell fast ganz weg. Der Server legt sie auf das Gesicht, bevor er es leicht
+nachzeichnet, so wachsen sie in die Haut ein.
 
 Die Regler für die Herkunft ändern nur Gesichtszüge, nie die Hautfarbe. Null ist das europäische Durchschnittsgesicht der
 alten Modelle.

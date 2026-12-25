@@ -163,7 +163,14 @@ def haarfarbe(ki: Image.Image, rendering: Image.Image, haare: np.ndarray) -> Ima
     vorher = _lab(ki)
     versatz = np.median(_lab(rendering)[sicher], 0) - np.median(vorher[sicher], 0)
     versatz[0] = 0
-    return _uebernimm(vorher, vorher + versatz, haare)
+    # Das Modell zeichnet seinen eigenen Umriss. Haut, Pullover und Hintergrund neben den Haaren behalten ihre Farbe.
+    fremd = np.linalg.norm(vorher[..., 1:] - np.median(vorher[sicher], 0)[1:], axis=-1)
+    if ki.mode == "RGBA":
+        haare = haare * np.array(ki.getchannel("A")).astype(np.float32) / 255
+    neu = _uebernimm(vorher, vorher + versatz, haare * np.clip(2 - fremd / 10, 0, 1))
+    if ki.mode == "RGBA":
+        neu.putalpha(ki.getchannel("A"))
+    return neu
 
 
 def ton(ki: Image.Image, start: Image.Image, haut: np.ndarray, anteil: float = 0.7) -> Image.Image:
@@ -213,6 +220,9 @@ def freistellen(ki: Image.Image, tiefe: Image.Image, haare: np.ndarray | None = 
         return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
 
     innen = cv2.erode(kopf, scheibe(12), borderValue=1)
+    kern = innen.astype(np.float32)
+    if haare is not None:  # das Haar im Bild ist oft schmaler als im 3D-Modell
+        innen[(cv2.dilate(haare, scheibe(6)) > 0.3) & (cv2.erode(kopf, scheibe(80), borderValue=1) == 0)] = 0
     band = cv2.dilate(kopf, scheibe(8))
     if haare is not None:
         band = np.maximum(band, cv2.dilate((haare > 0.5).astype(np.uint8), scheibe(45)))
@@ -223,11 +233,19 @@ def freistellen(ki: Image.Image, tiefe: Image.Image, haare: np.ndarray | None = 
     if frei is None:
         return Image.merge("RGBA", (*ki.convert("RGB").split(), Image.fromarray(kopf * 255)))
     verlauf, *_ = np.linalg.lstsq(formen[frei][::7], bild[frei][::7], rcond=None)
-    grund = np.clip(formen @ verlauf, 0, 1).astype(np.float32)
+    grund = (formen @ verlauf).astype(np.float32)
+    # Dicht am Kopf ist er oft etwas heller oder dunkler. Ohne das bliebe dort ein schwacher Hof stehen.
+    dort = frei.astype(np.float32)
+    grund += _verwischt(bild - grund, dort, 40) * np.clip(cv2.GaussianBlur(dort, (0, 0), 40) * 10, 0, 1)[..., None]
+    grund = np.clip(grund, 0, 1)
 
-    kern = innen.astype(np.float32)
+    kern *= np.clip(np.linalg.norm(bild - grund, axis=-1) / 0.1 - 0.8, 0.001, 1)  # was wie Hintergrund aussieht, zählt nicht als Kopf
     nah = np.clip(cv2.GaussianBlur(kern, (0, 0), 10) * 20, 0, 1)[..., None]
     farbe = _verwischt(bild, kern, 10) * nah + _verwischt(bild, kern, 45) * (1 - nah)
+    if haare is not None:  # neben den Haaren stehen nur Haare, sonst zählte unter den Spitzen die Farbe des Halses mit
+        strang = kern * (haare > 0.5)
+        dabei = np.clip(cv2.GaussianBlur(strang, (0, 0), 45) * 20, 0, 1)[..., None] * np.maximum(haare > 0.3, kopf == 0)[..., None]
+        farbe += (_verwischt(bild, strang, 45) - farbe) * dabei
     abstand = farbe - grund
     laenge = (abstand ** 2).sum(-1)
     deckung = np.clip(((bild - grund) * abstand).sum(-1) / np.maximum(laenge, 1e-4), 0, 1)
@@ -235,6 +253,14 @@ def freistellen(ki: Image.Image, tiefe: Image.Image, haare: np.ndarray | None = 
     sicher = np.clip((np.sqrt(laenge) - 0.04) / 0.08, 0, 1)
     deckung = deckung * sicher + cv2.GaussianBlur(kopf.astype(np.float32), (0, 0), 1.5) * (1 - sicher)
     deckung = np.clip((deckung - 0.2) / 0.65, 0, 1)
+    if haare is not None:  # dunkle Stellen mitten im Haar sind Schatten, nur von außen her ist es Hintergrund
+        aehnlich = (np.sqrt(((bild - grund) ** 2).sum(-1)) < 0.12).astype(np.uint8)
+        # Der schmale Übergang von schwarzem Haar zu Haut hat auch die Farbe des Hintergrunds, führt aber ins Gesicht.
+        breit = cv2.morphologyEx(aehnlich, cv2.MORPH_OPEN, scheibe(3))
+        _, teile = cv2.connectedComponents(aehnlich * cv2.dilate(breit, scheibe(8)), connectivity=4)
+        aussen = np.isin(teile, np.setdiff1d(np.unique(teile[frei]), 0)).astype(np.float32)
+        aussen = cv2.GaussianBlur(cv2.dilate(cv2.morphologyEx(aussen, cv2.MORPH_CLOSE, scheibe(7)), scheibe(2)), (0, 0), 1.5)
+        deckung = np.where(kopf > 0, np.maximum(deckung, 1 - aussen), deckung)
     deckung = np.where(innen > 0, 1, deckung * cv2.GaussianBlur(band.astype(np.float32), (0, 0), 3))
     rein = np.clip((bild - (1 - deckung[..., None]) * grund) / np.maximum(deckung, 0.2)[..., None], 0, 1)
     anteil = np.clip(deckung * 2, 0, 1)[..., None]  # wo kaum etwas ist, gilt die Farbe daneben

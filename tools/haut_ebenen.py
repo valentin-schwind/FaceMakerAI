@@ -125,6 +125,9 @@ def falten(gesicht: Gesicht, assets: Path, geschlecht: str, ort: np.ndarray) -> 
     maske *= np.where(py > 0.06, 1 - weich(0.26, 0.33, np.abs(px)), 1)
     maske *= 1 - 0.85 * np.exp(-(((np.abs(px) - 0.235) / 0.07) ** 2 + ((py + 0.115) / 0.055) ** 2) ** 2)
 
+    # Falten zwischen den Brauen sähen nach Stirnrunzeln aus, das Gesicht soll aber entspannt sein.
+    maske *= 1 - np.exp(-((px / 0.12) ** 2 + ((py - 0.14) / 0.12) ** 2) ** 2)
+
     # Verhältnis zur geglätteten Helligkeit: übrig bleiben Falten und Tränensäcke, nicht die Beleuchtung des Bildes.
     grob = verschwimme(hell, 20)
     verhaeltnis = np.clip(hell / grob, 0.25, 1.8)
