@@ -188,6 +188,18 @@ def test_freistellen_trennt_kopf_und_hintergrund():
     assert mit[300, 312, 3] > 200 and ohne[300, 312, 3] < 60
 
 
+def test_freistellen_laesst_graues_haar_am_kopf_ohne_loecher():
+    bild = Image.new("RGB", (448, 560), (56, 56, 56))
+    tiefe = Image.new("RGB", bild.size)
+    tiefe.paste("white", (100, 100, 350, 560))
+    bild.paste((200, 160, 140), (100, 100, 350, 560))
+    bild.paste((60, 58, 56), (100, 150, 140, 190))  # dunkles Haar in der Farbe des Hintergrunds
+    haare = np.zeros((560, 448), np.float32)
+    haare[100:235, 100:350] = 1
+    lose, anliegend = (np.array(angleichen.freistellen(bild, tiefe, haare, h)) for h in (None, haare))
+    assert lose[170, 120, 3] < 60 and anliegend[170, 120, 3] == 255
+
+
 def test_ton_gleicht_nur_die_haut_im_grossen_an():
     haut = np.zeros((128, 128), np.float32)
     haut[:, :64] = 1

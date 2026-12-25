@@ -205,11 +205,14 @@ def _verwischt(bild: np.ndarray, gewicht: np.ndarray, radius: float) -> np.ndarr
     return summe / np.maximum(cv2.GaussianBlur(gewicht, (0, 0), radius), 1e-5)[..., None]
 
 
-def freistellen(ki: Image.Image, tiefe: Image.Image, haare: np.ndarray | None = None) -> Image.Image:
+def freistellen(
+    ki: Image.Image, tiefe: Image.Image, haare: np.ndarray | None = None, anliegend: np.ndarray | None = None,
+) -> Image.Image:
     """Trennt den Kopf vom einfarbigen Hintergrund, mit weichen Rändern für einzelne Haare.
 
     Die Tiefenkarte sagt ungefähr, wo der Kopf ist. Am Umriss entscheidet das Bild selbst: Jeder Punkt ist dort eine
     Mischung aus dem Hintergrund und der Farbe des Kopfs daneben. Weiter draußen darf nur neben `haare` etwas stehen.
+    Wo sie `anliegend` sind, gibt es keine Lücken. Graues Haar hätte sonst Löcher, es sieht aus wie der Hintergrund.
     """
     bild = np.array(ki.convert("RGB")).astype(np.float32) / 255
     h, b = bild.shape[:2]
@@ -223,6 +226,8 @@ def freistellen(ki: Image.Image, tiefe: Image.Image, haare: np.ndarray | None = 
     kern = innen.astype(np.float32)
     if haare is not None:  # das Haar im Bild ist oft schmaler als im 3D-Modell
         innen[(cv2.dilate(haare, scheibe(6)) > 0.3) & (cv2.erode(kopf, scheibe(80), borderValue=1) == 0)] = 0
+        if anliegend is not None:
+            innen[(kern > 0) & (anliegend > 0.3)] = 1
     band = cv2.dilate(kopf, scheibe(8))
     if haare is not None:
         band = np.maximum(band, cv2.dilate((haare > 0.5).astype(np.uint8), scheibe(45)))
@@ -254,7 +259,13 @@ def freistellen(ki: Image.Image, tiefe: Image.Image, haare: np.ndarray | None = 
     deckung = deckung * sicher + cv2.GaussianBlur(kopf.astype(np.float32), (0, 0), 1.5) * (1 - sicher)
     deckung = np.clip((deckung - 0.2) / 0.65, 0, 1)
     if haare is not None:  # dunkle Stellen mitten im Haar sind Schatten, nur von außen her ist es Hintergrund
-        aehnlich = (np.sqrt(((bild - grund) ** 2).sum(-1)) < 0.12).astype(np.uint8)
+        # Neben schwarzem und grauem Haar zählt der Farbton mehr, sonst gilt dunkle Haut am Hals als grauer Hintergrund.
+        # Rotes und braunes Haar färbt dagegen den Hintergrund daneben etwas ein.
+        bunt = float(np.median(np.ptp(bild[strang > 0.5], axis=-1))) if (strang > 0.5).any() else 0.0
+        anders = bild - grund
+        grau = anders.mean(-1, keepdims=True)
+        gewicht = np.interp(bunt, (0.05, 0.12), (2.5, 1))
+        aehnlich = (np.linalg.norm(grau + gewicht * (anders - grau), axis=-1) < 0.12).astype(np.uint8)
         # Der schmale Übergang von schwarzem Haar zu Haut hat auch die Farbe des Hintergrunds, führt aber ins Gesicht.
         breit = cv2.morphologyEx(aehnlich, cv2.MORPH_OPEN, scheibe(3))
         _, teile = cv2.connectedComponents(aehnlich * cv2.dilate(breit, scheibe(8)), connectivity=4)

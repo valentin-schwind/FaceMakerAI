@@ -273,9 +273,12 @@ class Bildmodell:
         # Die Strähnen des Renderings sind dicker als Haare. Offenes Haar soll nur Farbe, Form und Verlauf von ihnen haben,
         # auch keine Kanten. Sonst malt das Modell sie Strich für Strich nach, und das Bild sieht gezeichnet aus.
         offen = maske if werte.get("hairLength", 0) > 0 else None
-        if seite and maske is not None and offen is None:  # nur der Bart, zurückgekämmtes Haar ginge dabei verloren
-            offen = maske.copy()
-            offen[:round(AUGENHOEHE * len(offen))] = 0
+        gekaemmt = None
+        if maske is not None and offen is None:
+            gekaemmt = maske.copy()
+            gekaemmt[round(AUGENHOEHE * len(maske)):] = 0  # darunter ist es Bart
+        if seite and gekaemmt is not None:  # nur der Bart, zurückgekämmtes Haar ginge dabei verloren
+            offen = maske - gekaemmt
         weiches = offen if seite else maske
         start = rendering if weiches is None else verwische(rendering, weiches, 1.8)
         tiefe = umriss if offen is None else verwische(umriss, cv2.dilate(offen, np.ones((15, 15))), 14)
@@ -322,8 +325,7 @@ class Bildmodell:
 
         staerke = float(np.interp(alt, (0, 0.6, 1), e.staerke_seite if seite else e.staerke))
         staerke = min(staerke, zwischen((staerke, e.staerke_extrem), extrem))
-        gekaemmt = seite and maske is not None and offen is not maske
-        if gekaemmt:  # sonst wird aus zurückgekämmtem Haar eine Glatze
+        if seite and gekaemmt is not None:  # sonst wird aus zurückgekämmtem Haar eine Glatze
             staerke = min(staerke, e.staerke_gekaemmt)
         ki = male(start, staerke, e.schritte_seite if seite else e.schritte, vorgaben(tiefe, linien))
         if seite:
@@ -331,8 +333,8 @@ class Bildmodell:
             for andere in (maske, np.array(lies(stoff, "L")).astype(np.float32) / 255 if stoff is not None else None):
                 haut = haut if andere is None else haut * (1 - andere)
             ki = angleichen.ton(ki, start, haut)
-            if gekaemmt:
-                ki = angleichen.ton(ki, start, maske - offen, 1.0)
+            if gekaemmt is not None:
+                ki = angleichen.ton(ki, start, gekaemmt, 1.0)
             if any(werte.get(name, 0) > 0 for name in ("skinFreckles", "skinMoles", "skinScar")):
                 ki = angleichen.flecken(ki, start, haut)
             if offen is not None:  # nur zusammenhängendes Haar, zwischen Barthaaren käme der Ton der Haut dazu
@@ -353,7 +355,7 @@ class Bildmodell:
             ki = ImageChops.multiply(ki, Image.blend(Image.new("RGB", groesse, "white"), flecken, e.nachtrag_flecken))
         if stoff is not None:
             ki = angleichen.stoff(ki, rendering, lies(stoff, "RGB"))
-        ki = angleichen.freistellen(ki, umriss, maske)
+        ki = angleichen.freistellen(ki, umriss, maske, gekaemmt)
         if offen is not None and not seite:  # die Seiten richten sich schon nach dem Bild von vorn
             ki = angleichen.haarfarbe(ki, rendering, offen)
         return ki
