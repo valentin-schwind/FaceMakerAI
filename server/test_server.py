@@ -200,6 +200,15 @@ def test_freistellen_laesst_graues_haar_am_kopf_ohne_loecher():
     assert lose[170, 120, 3] < 60 and anliegend[170, 120, 3] == 255
 
 
+def test_korn_ist_fein_und_laesst_die_deckung():
+    bild = Image.new("RGBA", (64, 80), (180, 150, 130, 90))
+    wo = np.zeros((80, 64), np.float32)
+    wo[:, :32] = 1
+    neu = np.array(angleichen.korn(bild, wo)).astype(int)
+    assert (neu[..., 3] == 90).all() and (neu[:, 32:, :3] == (180, 150, 130)).all()
+    assert 0.5 < neu[:, :32, 0].std() < 4 and abs(neu[:, :32, 0].mean() - 180) < 1
+
+
 def test_ton_gleicht_nur_die_haut_im_grossen_an():
     haut = np.zeros((128, 128), np.float32)
     haut[:, :64] = 1

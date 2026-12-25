@@ -205,6 +205,17 @@ def _verwischt(bild: np.ndarray, gewicht: np.ndarray, radius: float) -> np.ndarr
     return summe / np.maximum(cv2.GaussianBlur(gewicht, (0, 0), radius), 1e-5)[..., None]
 
 
+def korn(ki: Image.Image, wo: np.ndarray | None = None, staerke: float = 2.2) -> Image.Image:
+    """Feines Korn wie bei einem echten Foto. Das Bildmodell zeichnet vor allem junge Haut zu glatt."""
+    bild = np.array(ki).astype(np.float32)
+    zufall = np.random.default_rng(0).normal(size=bild.shape[:2]).astype(np.float32)
+    fein, grob = (w / w.std() for w in (cv2.GaussianBlur(zufall, (0, 0), weite) for weite in (0.8, 2.2)))
+    hell = bild[..., :3].mean(-1)
+    dazu = (0.8 * fein + 0.3 * grob) * staerke * (0.4 + 0.6 * np.clip(hell / 150, 0, 1))
+    bild[..., :3] += (dazu if wo is None else dazu * wo)[..., None]
+    return Image.fromarray(np.clip(bild, 0, 255).round().astype(np.uint8), ki.mode)
+
+
 def freistellen(
     ki: Image.Image, tiefe: Image.Image, haare: np.ndarray | None = None, anliegend: np.ndarray | None = None,
 ) -> Image.Image:

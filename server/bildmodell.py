@@ -358,4 +358,5 @@ class Bildmodell:
         ki = angleichen.freistellen(ki, umriss, maske, gekaemmt)
         if offen is not None and not seite:  # die Seiten richten sich schon nach dem Bild von vorn
             ki = angleichen.haarfarbe(ki, rendering, offen)
-        return ki
+        # Das Gesicht von vorn, das auf der Seite schon liegt, hat sein Korn bereits.
+        return angleichen.korn(ki, None if treue is None else 1 - np.array(lies(treue, "L")).astype(np.float32) / 255)
