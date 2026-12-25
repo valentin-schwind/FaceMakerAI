@@ -7,7 +7,7 @@ import {
 } from "three";
 import { Bart, bartVon, waechst } from "./bart";
 import { HAARFORM, KOERPER, TEILE, TEXTUREN, ebenen, gewichte, iris, istHaar, fuerKanten, hautflecken, makeup, ohneMakeup, type Ebene, type Teil } from "./gesicht";
-import { Frisur, frisurVon } from "./frisur";
+import { PUNKTE, Frisur, frisurVon } from "./frisur";
 import { baueNetze, merkeForm, type Netze } from "./modelle";
 import { REGLER, type Blick, type Gruppe, type Werte } from "./regler";
 import { FRAGMENT, KULISSE_FRAGMENT, KULISSE_VERTEX, MASKE_FRAGMENT, MASKE_VERTEX, TIEFE_FRAGMENT, TIEFE_VERTEX, VERTEX } from "./shader";
@@ -43,7 +43,7 @@ const MATERIAL: Record<Teil, { defines: Record<string, string>; relief?: string 
   eyes: { defines: { SPIEGELUNG: "0.0068", SCHAERFE: "1900.0", RELIEF: "0.05", ABDUNKELN: "0.9" }, relief: "eye_grey" },
   lashes: { defines: { WIMPERN: "", SPIEGELUNG: "0.0044", SCHAERFE: "30.0" } },
   shirt: { defines: { SPIEGELUNG: "0.0044", SCHAERFE: "25.0", METALL: "", RELIEF: "0.3" } },
-  hair: HAARMATERIAL,
+  hair: { defines: { ...HAARMATERIAL.defines, PUNKTE: String(PUNKTE) } },
   beard: { defines: { ...HAARMATERIAL.defines, BART: "" } },
 };
 
@@ -530,8 +530,8 @@ export class Gesichtsszene {
     const da = this.seiteDa.splice(0, 2, 0, 0);
     this.ki.kiBlende.value = 1; // in einem verdeckten Fenster steht die Überblendung still
     try {
+      // Ohne `flecken`, denn sie liegen schon mit dem Gesicht von vorn auf dem Kopf.
       return this.mitWerten(ohneMakeup(form), () => ({
-        flecken: this.fleckenbild(breite, form, blick),
         haare: this.haarmaske(breite, blick),
         stoff: this.stoffmaske(breite, blick),
         ...this.aufnahme(breite, blick, hintergrund, true, true),

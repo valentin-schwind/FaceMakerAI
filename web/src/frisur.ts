@@ -13,7 +13,8 @@ import { zufallsfolge } from "./zufall";
 const STRAEHNEN = 5000;
 const LEITEN = 170;
 /** Punkte je Strähne. Eine Locke braucht etwa sechs. */
-const PUNKTE = 40;
+/** Punkte je Strähne, an jedem stehen zwei Ecken nebeneinander. Der Shader zählt sie ab. */
+export const PUNKTE = 40;
 const SCHRITT = 0.06;
 const SCHRITTE = 54;
 const SCHEITEL = 0.1;

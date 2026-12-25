@@ -33,6 +33,7 @@ varying vec2 vHals;
 #ifdef HAAR
 attribute vec4 haar; // Richtung der Strähne und wie viel Licht sie bekommt
 varying vec4 vHaar;
+varying float vStelle; // 0 an der Wurzel, 1 an der Spitze
 #endif
 float zugewandt(vec3 punkt, vec3 n, vec3 kamera) { return dot(normalize(n), normalize(kamera - punkt)); }
 void main() {
@@ -56,6 +57,11 @@ void main() {
   #ifdef HAAR
     vHals = vec2(0.0);
     vHaar = vec4(normalMatrix * haar.xyz, haar.w);
+    #ifdef PUNKTE
+      vStelle = float(gl_VertexID / 2 % PUNKTE) / float(PUNKTE - 1);
+    #else
+      vStelle = 1.0;
+    #endif
   #else
     vHals = hals;
   #endif
@@ -100,6 +106,9 @@ varying vec4 vKiZugewandt;
 varying vec2 vHals;
 #ifdef HAAR
 varying vec4 vHaar;
+varying float vStelle;
+// Am Haaransatz darf das Bild Haut zeigen, dort geht die Strähne in ihr auf. Sonst stünden da einzelne Borsten.
+#define AB_ANSATZ smoothstep(0.08, 0.25, vStelle)
 #endif
 
 // Wie viel von dieser Stelle aus einem der KI-Bilder kommt.
@@ -165,7 +174,7 @@ vec3 kiVonDerSeite(sampler2D portraet, sampler2D tiefe, vec4 p, float zugewandt,
     // Umgekehrt trifft manche Strähne im Bild auf Haut oder Stoff.
     vec3 zuHell = ki.rgb - modell;
     float dicht = mix(0.05, 0.2, smoothstep(0.08, 0.4, modell.r)); // helles Haar glänzt stärker
-    w *= 1.0 - smoothstep(dicht, dicht + 0.08, min(zuHell.r, min(zuHell.g, zuHell.b)));
+    w *= 1.0 - AB_ANSATZ * smoothstep(dicht, dicht + 0.08, min(zuHell.r, min(zuHell.g, zuHell.b)));
   #endif
   w *= smoothstep(0.1, 0.5, zugewandt);
   kiBelegt = max(kiBelegt, w);
@@ -230,7 +239,7 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
       float lose = 1.0 - smoothstep(0.6, 0.95, texture2D(ton, vec2(ort.x, (clamp(ort.y, 0.01, 0.99) + 1.0) / 4.0)).a);
       float dicht = mix(0.07, 0.25, smoothstep(0.08, 0.3, erwartet.r)); // helles Haar glänzt stärker
       // Haut ist warm, Hintergrund und Stoff sind es nicht. Die fallen auch bei Stoppeln weg, sonst säumen sie den Umriss.
-      float pruefen = max(haarPruefen, 1.0 - smoothstep(0.1, 0.25, (hell.r - hell.b) / max(hell.r, 0.02)));
+      float pruefen = max(haarPruefen, 1.0 - smoothstep(0.1, 0.25, (hell.r - hell.b) / max(hell.r, 0.02))) * AB_ANSATZ;
       w *= 1.0 - pruefen * smoothstep(mix(dicht, 0.03, lose), mix(dicht + 0.1, 0.1, lose), min(zuHell.r, min(zuHell.g, zuHell.b)));
       w *= 1.0 - pruefen * lose * smoothstep(0.04, 0.1, zuHell.b - zuHell.r);
     #endif

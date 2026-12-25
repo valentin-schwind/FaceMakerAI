@@ -282,21 +282,18 @@ class Bildmodell:
             for andere in (maske, np.array(lies(stoff, "L")).astype(np.float32) / 255 if stoff is not None else None):
                 haut = haut if andere is None else haut * (1 - andere)
             ki = angleichen.ton(ki, start, haut)
-        fest = None
+            if maske is not None:
+                ki = angleichen.ton(ki, start, maske)
         if treue is not None:
-            fest = cv2.GaussianBlur(np.array(lies(treue, "L")), (0, 0), 7)
-            ki = Image.composite(start, ki, Image.fromarray(fest))
+            ki = Image.composite(start, ki, Image.fromarray(cv2.GaussianBlur(np.array(lies(treue, "L")), (0, 0), 7)))
         punkte_ki = self._landmarken(ki) if punkte is not None else None
         if punkte_ki is not None:
             ki = angleichen.mund(ki, punkte_ki, punkte)
         if flecken is not None:
-            weiss = Image.new("RGB", groesse, "white")
             flecken = lies(flecken, "RGB")
-            if fest is not None:  # von vorn sind sie dort schon da
-                flecken = Image.composite(weiss, flecken, Image.fromarray(fest))
             ki = male(ImageChops.multiply(ki, flecken), e.staerke_flecken, e.schritte_flecken)
             # Große Flecken und die Narbe glättet das Modell dabei wieder, ein Hauch davon kommt deshalb noch einmal darüber.
-            ki = ImageChops.multiply(ki, Image.blend(weiss, flecken, e.nachtrag_flecken))
+            ki = ImageChops.multiply(ki, Image.blend(Image.new("RGB", groesse, "white"), flecken, e.nachtrag_flecken))
         if stoff is not None:
             ki = angleichen.stoff(ki, rendering, lies(stoff, "RGB"))
         return angleichen.freistellen(ki, tiefe, maske)
