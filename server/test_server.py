@@ -151,6 +151,14 @@ def test_kanten_bleiben_am_kopfhaar_auch_bei_tiefen_falten():
     assert (alt[10:70, 10:70] == jung[10:70, 10:70]).all() and not alt[120:190, 10:70].any()
 
 
+def test_locken_behalten_ihre_linien():
+    streifen = np.full((200, 160), 120, np.uint8)
+    streifen[::16] = 240
+    bild, haare = Image.fromarray(streifen).convert("RGB"), np.ones((200, 160), np.float32)
+    glatt, halb = (np.array(kantenbild(bild, haare, haare, 0, locken)).max() for locken in (0, 0.5))
+    assert (glatt, halb) == (0, 127)
+
+
 def test_freistellen_trennt_kopf_und_hintergrund():
     bild = Image.new("RGB", (448, 560), (56, 56, 56))
     tiefe = Image.new("RGB", bild.size)

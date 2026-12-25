@@ -139,12 +139,14 @@ float kiOhneHaare(sampler2D portraet, sampler2D tiefe, vec2 ort, float abstand, 
   nah = max(nah, gedehnt);
   if (nah <= 0.0) return 1.0;
   // Die Nachbarn zählen mit, sonst bliebe der halb durchsichtige Rand der Haare als feine Linie stehen.
+  float grenze = mix(0.05, 0.12, smoothstep(0.2, 0.5, modell.r)); // auf dunkler Haut heben sich dunkle Haare weniger ab
   vec3 anders = vec3(0.0);
   vec2 schritt = 3.0 / vec2(textureSize(tiefe, 0));
   for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
-    anders = max(anders, abs(texture2D(portraet, ort + vec2(x, y) * schritt).rgb - modell));
+    vec3 ki = texture2D(portraet, ort + vec2(x, y) * schritt).rgb;
+    anders = max(anders, abs(ki - modell));
   }
-  return 1.0 - nah * smoothstep(0.12, 0.22, max(anders.r, max(anders.g, anders.b)));
+  return 1.0 - nah * smoothstep(grenze, 1.8 * grenze, max(anders.r, max(anders.g, anders.b)));
 }
 
 /**

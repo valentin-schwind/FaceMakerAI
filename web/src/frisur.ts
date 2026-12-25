@@ -456,8 +456,9 @@ export class Frisur {
     const { linien, bogen } = this;
     const fuelle = Math.min(1, laenge * 3);
     const { position, normal, haar } = form;
-    const buendel = Math.min(0.85, 0.8 * straehnen + wellen * (0.25 + 0.4 * straehnen));
-    const ausschlag = 0.075 * Math.pow(wellen, 0.8) * fuelle;
+    const locken = weich(0.5, 1, wellen); // ab der Mitte werden aus Wellen Locken, die zusammenhalten
+    const buendel = Math.min(0.85 + 0.07 * locken, 0.8 * straehnen + wellen * (0.25 + 0.4 * straehnen) + 0.45 * locken);
+    const ausschlag = 0.075 * Math.pow(wellen, 0.8) * (1 + 0.35 * locken) * fuelle;
     const wellenlaenge = 0.62 - 0.24 * wellen;
     const linie = new Float32Array(PUNKTE * 3);
     const takt = (2 * Math.PI) / wellenlaenge;
@@ -481,6 +482,8 @@ export class Frisur {
       }
       const wellig = ausschlag > 0 && s > 0;
       const hub = ausschlag * (0.7 + 0.5 * w.z[2]);
+      // Jede Locke dreht sich in ihrem eigenen Takt, sonst sähe das Haar nach Kreppeisen aus.
+      const eigen = takt * (1 + locken * 0.7 * (this.wurzeln[w.leit].z[1] - 0.35));
       const dicke = s > 0 ? 0.0035 + 0.004 * w.z[3] : 0;
       // Tiefer liegende Strähnen bekommen weniger Licht.
       const licht = (0.78 + 0.22 * w.z[0]) * (0.9 + 0.2 * w.z[3]) * (1 + 0.4 * straehnen * (this.wurzeln[w.leit].z[3] - 0.5));
@@ -520,16 +523,16 @@ export class Frisur {
         let qz = rx * ay - ry * ax;
         if (wellig) {
           const ort = (i / (PUNKTE - 1)) * s;
-          const h = hub * weich(0.08, 0.6, ort);
-          const sinus = h * Math.sin(w.phase + ort * takt);
-          const kosinus = h * Math.cos(w.phase + ort * takt);
+          const h = hub * weich(0.08, 0.6 - 0.3 * locken, ort);
+          const sinus = h * Math.sin(w.phase + ort * eigen);
+          const kosinus = h * Math.cos(w.phase + ort * eigen);
           const vor = 0.55 * (h + kosinus);
           x += qx * sinus + ax * vor;
           y += qy * sinus + ay * vor;
           z += qz * sinus + az * vor;
           // Die Welle dreht auch die Richtung, das ist die Ableitung der Auslenkung.
-          const quer = kosinus * takt;
-          const hoch = -0.55 * sinus * takt;
+          const quer = kosinus * eigen;
+          const hoch = -0.55 * sinus * eigen;
           rx += qx * quer + ax * hoch;
           ry += qy * quer + ay * hoch;
           rz += qz * quer + az * hoch;

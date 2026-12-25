@@ -43,7 +43,7 @@ STUFEN = {
     "hairLength": [
         "full head of thick {farbe} hair slicked back", "short {wellen} {farbe} hair", "chin-length {wellen} {farbe} hair",
         "shoulder-length {wellen} {farbe} hair", "long loose {wellen} {farbe} hair"],
-    "hairWaves": ["straight", "wavy", "curly"],
+    "hairWaves": ["straight", "wavy", "voluminous tight curly"],
     "eyeColor": ["black", "brown", "amber", "vivid green", "deep blue", "bright light blue", "light grey"],
     "beardLength": ["", "light {farbe} beard stubble", "short trimmed {farbe} {form}", "thick {farbe} {form}", "very long {farbe} {form}"],
     "beardShape": ["moustache", "goatee and moustache", "full beard"],
@@ -58,9 +58,9 @@ STANDARDALTER = 1 / 6
 STANDARD = {"faceAge": STANDARDALTER, "eyeColor": 1 / 6, "beardShape": 1.0}  # sonst die Mitte oder bei Merkmalen null
 MITTE = {"faceGender", "skinColor", "hairColor"}
 # Die Zahl allein lässt das Modell jünger aussehen, deshalb steht das Alter dreimal im Text.
-ALTERSWORT = ["young", "", "", "middle-aged", "older", "elderly", "very old"]
+ALTERSWORT = ["young", "", "", "middle-aged", "elderly", "elderly", "very old"]
 FALTEN = [
-    "", "", "fine lines around the eyes", "wrinkled forehead, crow's feet", "aged wrinkled face, eye bags",
+    "", "", "fine lines around the eyes", "wrinkled forehead, crow's feet", "wrinkled face, sagging jowls, deep nasolabial folds, crow's feet",
     "deeply wrinkled old face, sagging skin, eye bags", "very deeply wrinkled old face, sagging skin, age spots"]
 
 AUGENHOEHE = 0.42  # in der Vorlage, von oben gemessen
@@ -77,8 +77,8 @@ class Einstellungen:
     # Wie weit sich das Bild vom Startbild lösen darf: bis 30, mit etwa 60 und mit 80 Jahren. Feine Falten glättet das Modell
     # bei zu viel Freiheit weg, tiefe sähen bei zu wenig gemalt aus. In der Seite steckt schon das fertige Gesicht von vorn,
     # deshalb genügt dort weniger.
-    staerke: tuple[float, float, float] = (0.75, 0.65, 0.70)
-    staerke_seite: tuple[float, float, float] = (0.5, 0.42, 0.45)
+    staerke: tuple[float, float, float] = (0.75, 0.55, 0.70)
+    staerke_seite: tuple[float, float, float] = (0.5, 0.38, 0.45)
     staerke_extrem: float = 0.62  # höchstens so viel Freiheit bei einer Form ganz am Ende der Regler
     staerke_flecken: float = 0.25  # wie frei Sommersprossen, Muttermale und Narbe in die Haut eingearbeitet werden
     nachtrag_flecken: float = 0.5
@@ -161,11 +161,13 @@ class Zeitplan(EulerAncestralDiscreteScheduler):
 
 def kantenbild(
     bild: Image.Image, ohne: np.ndarray | None = None, haare: np.ndarray | None = None, tief: float = 0,
+    locken: float = 0,
 ) -> Image.Image:
     """Die Linien des Renderings, außer dort, wo die Maske `ohne` deckt. Das Weichzeichnen hält Poren und Hautflecken heraus.
 
     Tiefe Falten und graue Barthaare gäben harte Linien, das Gesicht sähe gemalt aus. Je größer `tief`, desto mehr davon
     bleibt dem Modell überlassen. Das Haar auf dem Kopf behält seine Linien, sonst verschwindet es.
+    Bei `locken` bleiben auch die Linien unter `ohne` stehen, entsprechend schwächer.
     """
     grau = np.array(bild.convert("L"))
 
@@ -178,12 +180,15 @@ def kantenbild(
         kopfhaar[round(AUGENHOEHE * len(haare)):] = False
         kanten[kopfhaar] = linien(0)[kopfhaar]
     if ohne is not None:
-        kanten[cv2.dilate(ohne, np.ones((9, 9))) > 0.15] = 0
+        verdeckt = cv2.dilate(ohne, np.ones((9, 9))) > 0.15
+        kanten[verdeckt] = (kanten[verdeckt] * locken).astype(np.uint8)
     return Image.fromarray(kanten).convert("RGB")
 
 
-def verwische(bild: Image.Image, maske: np.ndarray, radius: float = 2.5) -> Image.Image:
+def verwische(bild: Image.Image, maske: np.ndarray, radius: float) -> Image.Image:
     """Zeichnet nur weich, wo die Maske deckt."""
+    if radius < 0.1:
+        return bild
     punkte = np.array(bild.convert("RGB")).astype(np.float32)
     deckung = cv2.GaussianBlur(maske, (0, 0), 6)[..., None]
     return Image.fromarray((punkte * (1 - deckung) + cv2.GaussianBlur(punkte, (0, 0), radius) * deckung).round().astype(np.uint8))
@@ -259,9 +264,10 @@ class Bildmodell:
         rendering, tiefe = lies(bild, "RGB"), lies(tiefe, "RGB")
         linien = lies(linien, "RGB") if linien is not None else rendering
         maske = np.array(lies(haare, "L")).astype(np.float32) / 255 if haare is not None else None
-        # Die Strähnen des Renderings sind dicker als Haare. Offenes Haar soll nur Umriss und Farbe von ihnen haben.
+        # Die Strähnen des Renderings sind dicker als Haare. Offenes Haar soll nur Umriss und Farbe von ihnen haben, Locken
+        # auch ihren Verlauf.
         offen = maske if werte.get("hairLength", 0) > 0 else None
-        start = rendering if offen is None or seite else verwische(rendering, offen)
+        start = rendering if offen is None or seite else verwische(rendering, offen, 2.5 * (1 - werte.get("hairWaves", 0)))
         punkte = None if seite else self._landmarken(rendering)
         if punkte is not None:
             start, tiefe, linien = angleichen.ueblicher_mund([start, tiefe, linien], punkte)
@@ -273,7 +279,7 @@ class Bildmodell:
         def zwischen(paar: tuple[float, float], anteil: float) -> float:
             return paar[0] + (paar[1] - paar[0]) * anteil
 
-        vorgaben = [tiefe, kantenbild(linien, offen, maske, tief)]
+        vorgaben = [tiefe, kantenbild(linien, offen, maske, tief, max(0.0, werte.get("hairWaves", 0) - 0.5))]
 
         def male(anfang: Image.Image, staerke: float, schritte: int) -> Image.Image:
             self.pipe.scheduler.beginn = staerke
