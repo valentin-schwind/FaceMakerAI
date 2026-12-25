@@ -484,12 +484,22 @@ export class Frisur {
     // Benachbarte Locken schwingen auf gleicher Höhe ähnlich. Ohne diesen Gleichklang kreuzen sie sich wie in einem Zopf.
     const gleich = new Float32Array(LEITEN);
     const abOhr = new Float32Array(LEITEN);
+    // Dazu pendelt jede Locke als Ganzes etwas zur Seite und nach außen, so bleibt der Umriss locker.
+    const pendel = new Float32Array(LEITEN * PUNKTE * 2);
     for (let nr = 0; nr < LEITEN; nr++) {
       let i = 0;
       while (i < PUNKTE - 1 && linien[(nr * PUNKTE + i) * 3 + 1] > 0) i++;
       const o = (nr * PUNKTE + i) * 3;
       abOhr[nr] = i / (PUNKTE - 1);
       gleich[nr] = 4 * Math.atan2(linien[o], linien[o + 2] - MITTE[2]) + 2.2 * (this.wurzeln[nr].z[0] - 0.5);
+      const { phase, z } = this.wurzeln[nr];
+      for (let j = 0; j < PUNKTE; j++) {
+        const ort = (j / (PUNKTE - 1)) * bogen[nr];
+        const weit = 0.06 * locken * fuelle;
+        const takt = ort * (3 + 2.5 * z[0]);
+        pendel[2 * (nr * PUNKTE + j)] = weit * Math.sin(phase * 3 + takt);
+        pendel[2 * (nr * PUNKTE + j) + 1] = weit * (0.5 + 0.5 * Math.sin(phase * 5 + takt));
+      }
     }
     // Läuft beim Ziehen eines Reglers für 300.000 Punkte je Bild. Deshalb einzelne Zahlen statt Listen und Hilfsfunktionen.
     for (let nr = 0; nr < STRAEHNEN; nr++) {
@@ -512,9 +522,6 @@ export class Frisur {
       // Haare einer Locke liegen nebeneinander und laufen gleich. Sonst kreuzen sie sich wie in einem Korbgeflecht.
       const hub = ausschlag * (0.7 + 0.5 * (w.z[2] + (fuehrung.z[2] - w.z[2]) * 0.75 * locken));
       const phase = gleich[w.leit] + (w.phase - fuehrung.phase) * (1 - 0.35 * locken) - abOhr[w.leit] * s * eigen;
-      // Jede Locke pendelt als Ganzes etwas zur Seite und nach außen, so bleibt der Umriss locker.
-      const pendel = 0.06 * locken * fuelle;
-      const pendeltakt = 3 + 2.5 * fuehrung.z[0];
       const dicke = s > 0 ? (0.0035 + 0.004 * w.z[3]) * (1 - 0.6 * w.rand) : 0;
       // Tiefer liegende Strähnen bekommen weniger Licht.
       const licht = (0.78 + 0.22 * w.z[0]) * (0.9 + 0.2 * w.z[3]) * (1 + 0.4 * straehnen * (this.wurzeln[w.leit].z[3] - 0.5));
@@ -559,9 +566,9 @@ export class Frisur {
           const h = hub * (weich(0.08, 0.6, ort) * (1 - locken) + locken * (0.4 * weich(0.08, 0.35, ort) + 0.55 * weich(0.3, 1.2, ort)));
           const sinus = h * Math.sin(phase + ort * eigen);
           const kosinus = h * Math.cos(phase + ort * eigen);
-          const weit = pendel * weich(0.3, 1, ort);
-          const seitlich = drehsinn * sinus + weit * Math.sin(fuehrung.phase * 3 + ort * pendeltakt);
-          const vor = tiefe * (h + kosinus) + weit * (0.5 + 0.5 * Math.sin(fuehrung.phase * 5 + ort * pendeltakt));
+          const weit = weich(0.3, 1, ort); // ganz kurze Härchen am Ansatz pendeln nicht mit
+          const seitlich = drehsinn * sinus + weit * pendel[2 * (w.leit * PUNKTE + i)];
+          const vor = tiefe * (h + kosinus) + weit * pendel[2 * (w.leit * PUNKTE + i) + 1];
           tief = 1 - locken * 0.3 * (0.5 - (0.5 * kosinus) / (h + 1e-6));
           x += qx * seitlich + ax * vor;
           y += qy * seitlich + ay * vor;
@@ -588,6 +595,8 @@ export class Frisur {
           qy = rz * ax - rx * az;
           qz = rx * ay - ry * ax;
         }
+        // Auch eine weit schwingende Locke bleibt neben dem Gesicht.
+        if (z > -0.12 && y < 0.32 && y > -0.52 && x * w.seite < 0.29) x = 0.29 * w.seite;
         // Partien und Wellen können eine Strähne wieder in die Schulter drücken.
         if (y < -0.45 && this.schulter[nr]) z += this.ausRumpf(x, y, z, this.schulter[nr] > 0, 0.015 + 0.03 * w.z[0]);
         for (let j = 0; j < 2; j++) {
