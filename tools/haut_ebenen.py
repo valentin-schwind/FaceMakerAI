@@ -196,20 +196,19 @@ def muttermale(ort):
 
 
 def narbe(ort):
-    """Eine lange Narbe über die im Bild rechte Wange, ein hellerer Grat zwischen dunklen Rändern."""
+    """Eine lange Narbe über die im Bild rechte Wange, schmal und leicht gerötet."""
     x, y, z = np.moveaxis(np.nan_to_num(ort, nan=9), -1, 0)
     a, b = np.array([0.215, -0.06]), np.array([0.255, -0.36])
     richtung = (b - a) / np.linalg.norm(b - a)
     entlang = ((x - a[0]) * richtung[0] + (y - a[1]) * richtung[1]) / np.linalg.norm(b - a)
     quer = (x - a[0]) * richtung[1] - (y - a[1]) * richtung[0]
-    quer = quer + 0.01 * np.sin(entlang * 3)
-    lang = weich(0, 0.12, entlang) * (1 - weich(0.85, 1, entlang)) * ((z > -0.3) & (z < 1))
-    dick = 0.75 + 0.35 * np.sin(entlang * 9 + 1)
-    grat = np.exp(-(quer / (0.0032 * dick)) ** 2) * lang
-    rand = np.exp(-((np.abs(quer) - 0.007) / 0.0035) ** 2) * lang
-    # Zum Multiplizieren: der Grat bleibt hell und rosig, die Ränder werden dunkler. Nach außen läuft die Rötung aus.
-    rot = np.clip(0.9 * rand + 0.1 * grat + 0.25 * np.exp(-(quer / 0.014) ** 2) * lang, 0, 1)
-    return getoent(verschwimme(rot, 0.4), (0.74, 0.52, 0.48))
+    quer = quer + 0.007 * np.sin(entlang * 4) + 0.0025 * np.sin(entlang * 13 + 1) + 0.0012 * np.sin(entlang * 31)
+    lang = weich(0, 0.25, entlang) * (1 - weich(0.75, 1, entlang)) * ((z > -0.3) & (z < 1))
+    dick = (0.7 + 0.2 * np.sin(entlang * 9 + 1) + 0.12 * np.sin(entlang * 23)) * (0.45 + 0.55 * lang)
+    strich = np.exp(-(quer / (0.0058 * dick)) ** 2) * lang
+    # Zum Multiplizieren: ein schmaler, unregelmäßiger Strich. Nach außen läuft die Rötung aus.
+    rot = np.clip((0.7 + 0.15 * np.sin(entlang * 17)) * strich + 0.2 * np.exp(-(quer / 0.015) ** 2) * lang, 0, 1)
+    return getoent(verschwimme(rot, 0.5), (0.74, 0.5, 0.47))
 
 
 def bartform(ort, assets):
@@ -218,7 +217,7 @@ def bartform(ort, assets):
     lippen = verschwimme(form(assets, "skin_lipstick") > 0.1, 3)
     # Obere Grenze: von den Koteletten vor dem Ohr in einem Bogen über die Wange zum Mundwinkel, unter der Nase bis zu ihr.
     wange = np.interp(ax, [0, 0.10, 0.15, 0.20, 0.27, 0.33, 0.36, 0.40], [-0.245, -0.25, -0.275, -0.26, -0.215, -0.13, 0.06, 0.08])
-    dicht = weich(0, 0.035, wange - y) * (1 - weich(0.05, 0.4, lippen)) * weich(-0.80, -0.62, y)
+    dicht = weich(0, 0.035, wange - y) * (1 - weich(0.05, 0.4, lippen)) * weich(-0.73, -0.59, y)
     dicht *= weich(-0.42, -0.30, z)  # vor dem Ohr ist Schluss, am Hals weiter hinten auch
     dicht *= 1 - 0.75 * np.exp(-((ax / 0.018) ** 2 + ((y + 0.265) / 0.03) ** 2))  # Rinne unter der Nase
     dicht *= 1 - 0.8 * weich(0.035, 0.07, ax) * (1 - weich(0.075, 0.12, ax)) * weich(-0.47, -0.45, y) * (1 - weich(-0.43, -0.42, y))

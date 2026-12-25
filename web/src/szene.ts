@@ -145,6 +145,8 @@ export class Gesichtsszene {
   /** Frisur und Bart im neuen und im vorigen Porträt. */
   private kiFrisur = ["", ""];
   private readonly kiEbenen: Partial<Record<Teil, string>> = {};
+  /** Ob Barthaare das KI-Bild auf Haut und Hintergrund prüfen, siehe `haarPruefen` im Shader. */
+  private readonly bartPruefen = { value: 0 };
   private readonly nurHals = { value: false };
   private readonly masken = {} as Record<Teil, ShaderMaterial>;
   private kiZiel = 0;
@@ -217,6 +219,7 @@ export class Gesichtsszene {
     this.bart.forme(werte, g);
     this.meshes.hair.visible = werte.hairLength > 0;
     this.meshes.beard.visible = werte.beardLength > 0;
+    this.bartPruefen.value = Math.max(0, Math.min(1, (werte.beardLength - 0.4) / 0.2));
     this.ki.kiGeloest.value = this.kiFrisur.map((f) => Number(f !== trachtVon(werte)));
     for (const teil of TEILE) this.bemale(teil, werte);
   }
@@ -651,6 +654,7 @@ export class Gesichtsszene {
     material.uniforms.tFarbe = { value: this.texturen[teil] };
     material.uniforms.tRelief = { value: relief };
     Object.assign(material.uniforms, this.ki, { tKiFarbe: this.kiFarben[teil] });
+    material.uniforms.haarPruefen = teil === "beard" ? this.bartPruefen : { value: 1 };
     this.masken[teil] = new ShaderMaterial({
       vertexShader: MASKE_VERTEX, fragmentShader: MASKE_FRAGMENT, side: DoubleSide, defines: m.defines, uniforms: { tHaarform: this.ki.tHaarform, nurHals: this.nurHals },
     });

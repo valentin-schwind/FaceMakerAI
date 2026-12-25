@@ -164,9 +164,11 @@ export class Bart {
       // An Wangen und Hals ist der Bart kürzer als am Kinn, wie nach dem Stutzen.
       const kuerzer = 1 - weich(0.03, 0.3, laengste) * 0.85 * weich(0.02, 0.28, Math.abs(p[0]));
       const amHals = weich(-0.6, -0.68, p[1]) * weich(0.03, 0.12, laengste);
+      // Nur was am Kinn wächst, fällt über die Brust. Von der Seite hängt der Bart frei neben dem Hals.
+      const vorn = p[2] > -0.05 && amHals < 0.01;
       const l = da ? (mitte ? Math.min(SCHNURRBART, laengste) : laengste * kuerzer * (1 - 0.7 * amHals)) * (0.7 + 0.45 * w.z[1]) : 0;
       const fall = weich(0.01, 0.09, l);
-      const breite = da ? (mitte ? 1.25 : 1) * (0.0011 + 0.0009 * w.z[2] + 0.0009 * fall) : 0;
+      const breite = da ? (0.7 + 0.3 * weich(0.01, 0.06, laengste)) * (mitte ? 1.25 : 1) * (0.0011 + 0.0009 * w.z[2] + 0.0009 * fall) : 0;
       const licht = 0.8 + 0.35 * w.z[3];
       r[0] = n[0] * (1 - 0.35 * fall) + (mitte ? seite * 0.6 * fall : 0) + (w.z[2] - 0.5) * 0.5;
       r[1] = n[1] - 0.35 - 0.5 * fall;
@@ -206,7 +208,7 @@ export class Bart {
         p[0] += rx * schritt;
         p[1] += ry * schritt;
         p[2] += rz * schritt;
-        if (brust && amHals < 0.01 && p[1] < -0.6) p[2] = Math.max(p[2], brust(p[1]) + 0.02 + 0.05 * w.z[0]);
+        if (brust && vorn && p[1] < -0.6) p[2] = Math.max(p[2], brust(p[1]) + 0.02 + 0.05 * w.z[0]);
         r[0] = rx + (mitte ? 0 : -0.3 * zug * Math.sign(p[0]) * weich(0.02, 0.1, Math.abs(p[0]))) + welle * 0.5 * Math.cos(phase + 9 * t);
         r[1] = ry - zug;
         r[2] = rz + welle * 0.35 * Math.sin(phase + 9 * t);

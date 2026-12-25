@@ -76,6 +76,7 @@ uniform sampler2D tHaarform;
 uniform float kiAnteil;
 uniform float kiBlende;
 uniform float kiSchraeg;
+uniform float haarPruefen; // 0 bei Stoppeln: Dort darf zwischen den Haaren des Porträts Haut zu sehen sein
 uniform float kiGeloest[2]; // 1, wenn sich die Frisur seit dem Bild geändert hat
 varying vec4 vKi0;
 varying vec4 vKi1;
@@ -150,8 +151,10 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
       vec3 zuHell = hell - erwartet;
       float lose = 1.0 - smoothstep(0.6, 0.95, texture2D(ton, vec2(ort.x, (clamp(ort.y, 0.01, 0.99) + 1.0) / 4.0)).a);
       float dicht = mix(0.07, 0.25, smoothstep(0.08, 0.3, erwartet.r)); // helles Haar glänzt stärker
-      w *= 1.0 - smoothstep(mix(dicht, 0.03, lose), mix(dicht + 0.1, 0.1, lose), min(zuHell.r, min(zuHell.g, zuHell.b)));
-      w *= 1.0 - lose * smoothstep(0.04, 0.1, zuHell.b - zuHell.r);
+      // Haut ist warm, Hintergrund und Stoff sind es nicht. Die fallen auch bei Stoppeln weg, sonst säumen sie den Umriss.
+      float pruefen = max(haarPruefen, 1.0 - smoothstep(0.1, 0.25, (hell.r - hell.b) / max(hell.r, 0.02)));
+      w *= 1.0 - pruefen * smoothstep(mix(dicht, 0.03, lose), mix(dicht + 0.1, 0.1, lose), min(zuHell.r, min(zuHell.g, zuHell.b)));
+      w *= 1.0 - pruefen * lose * smoothstep(0.04, 0.1, zuHell.b - zuHell.r);
     #endif
     vec3 heller = ki.rgb + (farbe - vorher) * min(modell / (farbe + 0.05), 1.2) * t;
     vec3 dunkler = ki.rgb * farbe / max(vorher, 0.01);
