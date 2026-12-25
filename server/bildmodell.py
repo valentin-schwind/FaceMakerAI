@@ -280,7 +280,12 @@ class Bildmodell:
         if seite and gekaemmt is not None:  # nur der Bart, zurückgekämmtes Haar ginge dabei verloren
             offen = maske - gekaemmt
         weiches = offen if seite else maske
-        start = rendering if weiches is None else verwische(rendering, weiches, 1.8)
+        start = rendering
+        if weiches is not None and (weiches > 0.9).any():
+            hell = float(np.median(np.array(rendering.convert("L"))[weiches > 0.9]))
+            # Wellen in schwarzem Haar sind so schwach, dass sie bei mehr ganz verschwänden.
+            dunkle_wellen = float(np.interp(hell, (15, 30), (1, 0))) * min(1.0, 2 * werte.get("hairWaves", 0))
+            start = verwische(rendering, weiches, 1.8 - 0.8 * dunkle_wellen)
         tiefe = umriss if offen is None else verwische(umriss, cv2.dilate(offen, np.ones((15, 15))), 14)
         punkte = None if seite else self._landmarken(rendering)
         eigene = (tiefe, linien)  # mit dem eigenen Mund, der gilt für den Feinschliff
