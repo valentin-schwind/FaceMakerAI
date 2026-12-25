@@ -9,7 +9,7 @@ from PIL import Image
 
 import angleichen
 from app import baue_app
-from bildmodell import MITTE, STANDARD, STUFEN, beschreibungen
+from bildmodell import MITTE, STANDARD, STUFEN, anteil_extrem, beschreibungen
 
 
 class Attrappe:
@@ -132,6 +132,12 @@ def test_im_profil_bleibt_der_mund_wie_er_ist():
     bild = Image.new("RGB", (400, 500))
     assert angleichen.ueblicher_mund([bild, bild], punkte) == [bild, bild]
     assert angleichen.mund(bild, punkte, punkte) is bild
+
+
+def test_extreme_formen_binden_das_bildmodell_stufenlos():
+    assert anteil_extrem({}) == anteil_extrem({"noseWidth": 0.7, "skinColor": 1}) == 0
+    assert anteil_extrem({"noseWidth": 0}) == anteil_extrem({"noseWidth": 1, "mouthWidth": 0.6}) == 1
+    assert 0 < anteil_extrem({"noseWidth": 0.8}) < anteil_extrem({"noseWidth": 0.9}) < 1
 
 
 def test_freistellen_trennt_kopf_und_hintergrund():

@@ -36,7 +36,7 @@ TIEFE, KANTEN = 1, 3  # so heißen die Vorgaben im ControlNet
 STUFEN = {
     "faceGender": ["woman", "man"],
     "faceAge": ["20", "30", "40", "50", "60", "70", "80"],
-    "skinColor": ["very dark brown skin", "tan skin", "very pale skin"],
+    "skinColor": ["very dark brown skin", "medium brown skin", "very pale skin"],
     "hairColor": ["black", "brown", "medium blonde", "ginger red", "light platinum blonde"],
     "hairGrey": ["{farbe}", "greying {farbe}", "grey"],
     # Bei der ersten Länge ist das Haar zurückgekämmt, Wellen gibt es dort nicht.
@@ -63,22 +63,37 @@ FALTEN = [
     "", "", "fine lines around the eyes", "wrinkled forehead, crow's feet", "aged wrinkled face, eye bags",
     "deeply wrinkled old face, sagging skin, eye bags", "very deeply wrinkled old face, sagging skin, age spots"]
 
+# Regler für die Form des Gesichts. An ihren Enden liegen Gesichter, die das Modell sonst zum üblichen zurückzieht.
+FORMEN = [
+    "eyeDistance", "eyeHeight", "eyeSize", "eyeOpening", "eyeRotation", "eyeDepth", "noseLength", "noseWidth", "noseBridge",
+    "noseCartilage", "noseShape", "lipRatio", "mouthWidth", "mouthHeight", "mouthDepth", "mouthOverlap", "mouthVolume",
+    "jawShape", "jawChin", "jawLength", "cheeksBone", "foreheadHeight"]
+
 
 @dataclass(frozen=True)
 class Einstellungen:
     # Wie weit sich das Bild vom Startbild lösen darf, für ein junges und für ein ganz altes Gesicht: Bei zu viel Freiheit
     # glättet das Modell Falten weg. In der Seite steckt schon das fertige Gesicht von vorn, deshalb genügt dort weniger.
     staerke: tuple[float, float] = (0.75, 0.6)
+    staerke_extrem: float = 0.62  # höchstens so viel Freiheit bei einer Form ganz am Ende der Regler
     staerke_seite: tuple[float, float] = (0.5, 0.38)
     staerke_flecken: float = 0.25  # wie frei Sommersprossen, Muttermale und Narbe in die Haut eingearbeitet werden
     nachtrag_flecken: float = 0.5
     schritte: int = 6
     schritte_seite: int = 5
     schritte_flecken: int = 2
-    tiefe: float = 0.5  # wie streng die Tiefenkarte gilt
-    kanten: float = 0.75  # wie streng die Kanten gelten
-    steuerung_bis: float = 0.7  # danach zeichnet das Modell frei
+    # Übliche und extreme Form: wie streng Tiefenkarte und Kanten gelten und ab wann das Modell frei zeichnet.
+    tiefe: tuple[float, float] = (0.5, 0.7)
+    kanten: tuple[float, float] = (0.75, 0.9)
+    steuerung_bis: tuple[float, float] = (0.7, 0.85)
     seed: int = 42
+
+
+def anteil_extrem(werte: dict[str, float]) -> float:
+    """0 bis zur halben Strecke der Formregler, 1 sobald einer ganz am Ende steht, dazwischen stufenlos."""
+    weit = max(abs(2 * werte.get(name, 0.5) - 1) for name in FORMEN)
+    x = min(1.0, max(0.0, 2 * weit - 1))
+    return x * x * (3 - 2 * x)
 
 
 def beschreibe(stufen: dict[str, int]) -> str:
@@ -235,6 +250,11 @@ class Bildmodell:
         worte, ganzes = self._textvektor(werte)
         # Falten glättet das Modell gern. Je älter das Gesicht, desto strenger gelten ihre Linien.
         alt = max(0.0, (werte.get("faceAge", STANDARDALTER) - STANDARDALTER) / (1 - STANDARDALTER))
+        extrem = anteil_extrem(werte)
+
+        def zwischen(paar: tuple[float, float], anteil: float) -> float:
+            return paar[0] + (paar[1] - paar[0]) * anteil
+
         vorgaben = [tiefe, kantenbild(linien, offen)]
 
         def male(anfang: Image.Image, staerke: float, schritte: int) -> Image.Image:
@@ -248,14 +268,15 @@ class Bildmodell:
                 strength=1.0,  # den Anfang bestimmt der Zeitplan
                 num_inference_steps=schritte,
                 guidance_scale=1.0,
-                controlnet_conditioning_scale=[e.tiefe, e.kanten + 0.25 * alt],
-                control_guidance_end=e.steuerung_bis,
+                controlnet_conditioning_scale=[zwischen(e.tiefe, extrem), min(1.0, zwischen(e.kanten, extrem) + 0.25 * alt)],
+                control_guidance_end=zwischen(e.steuerung_bis, extrem),
                 # Der Zufall kommt immer von der CPU, dann liefert jeder Rechner dasselbe Startrauschen.
                 generator=torch.Generator("cpu").manual_seed(e.seed if seed is None else seed),
             ).images[0]
 
-        jung, greis = e.staerke_seite if seite else e.staerke
-        ki = male(start, jung + (greis - jung) * alt, e.schritte_seite if seite else e.schritte)
+        staerke = zwischen(e.staerke_seite if seite else e.staerke, alt)
+        staerke = min(staerke, zwischen((staerke, e.staerke_extrem), extrem))
+        ki = male(start, staerke, e.schritte_seite if seite else e.schritte)
         if seite:
             haut = (np.array(tiefe.convert("L")) > 2).astype(np.float32)
             for andere in (maske, np.array(lies(stoff, "L")).astype(np.float32) / 255 if stoff is not None else None):

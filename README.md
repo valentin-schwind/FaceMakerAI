@@ -62,7 +62,8 @@ Die Seite schickt das gerenderte Gesicht und seine Tiefenkarte an den Server. St
 macht daraus in sechs Schritten ein Foto von 896 × 1120 Punkten. Die Tiefenkarte hält dabei die Kopfform fest, die Kanten
 des Renderings Mund, Brauen und Lider. Alle Merkmale stehen zusätzlich in einem Satz. Zwischen zwei Stufen eines Reglers
 werden die Textvektoren gemischt, so ändert sich das Bild stufenlos (`beschreibungen` in `server/bildmodell.py`). Je
-älter das Gesicht, desto weniger darf sich das Bild vom Rendering lösen, sonst glättet das Modell die Falten.
+älter das Gesicht und je weiter ein Formregler am Ende steht, desto weniger darf sich das Bild vom Rendering lösen. Sonst
+glättet das Modell die Falten und zieht ungewöhnliche Formen zum üblichen Gesicht zurück.
 
 Make-up und Augenfarbe schwächt das Modell stark ab, deshalb legt die Seite sie danach aus dem 3D-Modell darüber.
 Make-up wirkt so ohne neues Bild. Sehr schmale und breite Münder zieht das Modell zur Mitte zurück, der Server verschiebt
