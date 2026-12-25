@@ -489,9 +489,7 @@ export class Gesichtsszene {
 
   /** Vorlage für das Bildmodell: ungeschminkt, denn das Make-up kommt erst danach darüber. */
   vorlage(breite: number, werte: Werte, blick: Blick, hintergrund: number) {
-    const glatt = fuerKanten(werte);
-    const linien = JSON.stringify(glatt) !== JSON.stringify(werte)
-      ? this.mitWerten(ohneMakeup(glatt), () => this.aufnahme(breite, blick, hintergrund, false).bild) : undefined;
+    const linien = this.linien(werte, () => this.aufnahme(breite, blick, hintergrund, false).bild);
     return this.mitWerten(ohneMakeup(werte), () => ({
       linien,
       flecken: this.fleckenbild(breite, werte, blick),
@@ -499,6 +497,12 @@ export class Gesichtsszene {
       stoff: this.stoffmaske(breite, blick),
       ...this.aufnahme(breite, blick, hintergrund, true),
     }));
+  }
+
+  /** Das Bild für die Kanten, falls dafür etwas wegbleiben muss. */
+  private linien(werte: Werte, aufnahme: () => string): string | undefined {
+    const glatt = fuerKanten(werte);
+    return JSON.stringify(glatt) === JSON.stringify(werte) ? undefined : this.mitWerten(ohneMakeup(glatt), aufnahme);
   }
 
   /** Wo das Porträt von vorn auch in diesem Blick gut aufliegt, weiß auf schwarz. */
@@ -530,8 +534,10 @@ export class Gesichtsszene {
     const da = this.seiteDa.splice(0, 2, 0, 0);
     this.ki.kiBlende.value = 1; // in einem verdeckten Fenster steht die Überblendung still
     try {
+      const linien = this.linien(form, () => this.aufnahme(breite, blick, hintergrund, false, true).bild);
       // Ohne `flecken`, denn sie liegen schon mit dem Gesicht von vorn auf dem Kopf.
       return this.mitWerten(ohneMakeup(form), () => ({
+        linien,
         haare: this.haarmaske(breite, blick),
         stoff: this.stoffmaske(breite, blick),
         ...this.aufnahme(breite, blick, hintergrund, true, true),

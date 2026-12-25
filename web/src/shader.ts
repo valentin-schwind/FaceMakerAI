@@ -130,9 +130,13 @@ float kiFrei(sampler2D tiefe, vec2 ort, float abstand) {
   return smoothstep(0.35, 0.95, kiOffen(tiefe, ort, abstand, 2.0));
 }
 
-/** Haare des Bilds liegen auch etwas neben den Strähnen des Modells. Auf der Haut dahinter blieben sie als Kratzer. */
-float kiOhneHaare(sampler2D portraet, sampler2D tiefe, vec2 ort, float abstand, vec3 modell) {
+/**
+ * Haare des Bilds liegen auch etwas neben den Strähnen des Modells. Auf der Haut dahinter blieben sie als Kratzer, und an
+ * der Schläfe würde der Haaransatz zu einem Fleck gedehnt. gedehnt sagt, wie schräg das Bild dort aufliegt.
+ */
+float kiOhneHaare(sampler2D portraet, sampler2D tiefe, vec2 ort, float abstand, vec3 modell, float gedehnt) {
   float nah = 1.0 - smoothstep(0.85, 1.0, min(kiOffen(tiefe, ort, abstand, 5.0), kiOffen(tiefe, ort, abstand, 14.0)));
+  nah = max(nah, gedehnt);
   if (nah <= 0.0) return 1.0;
   // Die Nachbarn zählen mit, sonst bliebe der halb durchsichtige Rand der Haare als feine Linie stehen.
   vec3 anders = vec3(0.0);
@@ -169,7 +173,7 @@ vec3 kiVonDerSeite(sampler2D portraet, sampler2D tiefe, vec4 p, float zugewandt,
     w *= kiFrei(tiefe, ort, p.w);
   #endif
   #ifdef HAUT
-    w *= kiOhneHaare(portraet, tiefe, ort, p.w, modell);
+    w *= kiOhneHaare(portraet, tiefe, ort, p.w, modell, 0.0);
   #elif defined(HAAR) && !defined(BART)
     // Umgekehrt trifft manche Strähne im Bild auf Haut oder Stoff.
     vec3 zuHell = ki.rgb - modell;
@@ -218,7 +222,7 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
     // Verdecktes muss sofort weg, sonst liegt der Kiefer doppelt auf dem Hals. Der Rest darf sich Zeit lassen.
     float sichtbar = kiFrei(tiefe, ort, p.w) * smoothstep(0.05, 0.3, zugewandt);
     #ifdef HAUT
-      sichtbar *= kiOhneHaare(portraet, tiefe, ort, p.w, modell);
+      sichtbar *= kiOhneHaare(portraet, tiefe, ort, p.w, modell, (1.0 - haar) * (1.0 - smoothstep(0.4, 0.7, zugewandt)));
     #endif
     #ifdef BART
       sichtbar = frontal = 1.0;
@@ -244,7 +248,15 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
       w *= 1.0 - pruefen * lose * smoothstep(0.04, 0.1, zuHell.b - zuHell.r);
     #endif
     ki.rgb = kiUmfaerben(ki.rgb, vorher, farbe, modell, t);
-    return vec4(mix(min(modell * t, 1.0), ki.rgb, w), w);
+    vec3 ersatz = min(modell * t, 1.0);
+    #ifdef HAUT
+      // Auf der Schattenseite ist das Modell an der Schläfe fast schwarz, im Porträt nie. Dort, neben
+      // den Augen, hilft die Haut weiter innen.
+      vec3 innen = vec3(0.0);
+      for (int y = -1; y <= 1; y++) innen = max(innen, texture2D(portraet, vec2(mix(ort.x, 0.5, 0.25), ort.y + 0.05 * float(y))).rgb);
+      ersatz = max(ersatz, 0.7 * innen * (1.0 - haar) * (1.0 - vHals.x) * smoothstep(0.23, 0.28, abs(ort.x - 0.5)));
+    #endif
+    return vec4(mix(ersatz, ki.rgb, w), w);
   #endif
 }
 

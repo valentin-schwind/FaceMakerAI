@@ -300,8 +300,8 @@ class Bildmodell:
             for andere in (maske, np.array(lies(stoff, "L")).astype(np.float32) / 255 if stoff is not None else None):
                 haut = haut if andere is None else haut * (1 - andere)
             ki = angleichen.ton(ki, start, haut)
-            if maske is not None:
-                ki = angleichen.ton(ki, start, maske)
+            if offen is not None:  # nur zusammenhängendes Haar, zwischen Barthaaren käme der Ton der Haut dazu
+                ki = angleichen.ton(ki, start, cv2.morphologyEx(offen, cv2.MORPH_OPEN, np.ones((9, 9))))
         if treue is not None:
             ki = Image.composite(start, ki, Image.fromarray(cv2.GaussianBlur(np.array(lies(treue, "L")), (0, 0), 7)))
         punkte_ki = self._landmarken(ki) if punkte is not None else None
