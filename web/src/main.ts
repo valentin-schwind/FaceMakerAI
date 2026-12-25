@@ -12,7 +12,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const HINTERGRUND = 0x383838;
 
 let werte: Werte = ausLink(location.hash.slice(1)) ?? standardwerte();
-let seed = 7;
+let seed = 42;
 /** Welches Gesicht in der Mitte steht, solange nichts bewegt wird. */
 let zeigtKi = true;
 /** Blick, den die Person selbst eingestellt hat. Dorthin kehrt die Kamera nach jedem Regler zurück. */

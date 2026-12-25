@@ -2,7 +2,8 @@ torch>=2.7
 diffusers>=0.35,<1
 transformers>=4.50
 accelerate
-peft
+huggingface_hub
+safetensors
 fastapi
 uvicorn
 pillow

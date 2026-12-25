@@ -9,13 +9,13 @@ from PIL import Image
 
 import angleichen
 from app import baue_app
-from bildmodell import AUGEN, GESCHLECHT, HAARE, HAUT, LAENGEN, abschnitte, beschreibungen, zwischen
+from bildmodell import MITTE, STANDARD, STUFEN, beschreibungen
 
 
 class Attrappe:
     name = "Attrappe"
 
-    def erzeuge(self, bild, tiefe, werte, seed, haare, stoff, linien, flecken, seite):
+    def erzeuge(self, bild, tiefe, werte, seed, haare, stoff, linien, flecken, seite, treue):
         self.letzte = (bild.size, tiefe.size, werte, seed)
         return bild
 
@@ -53,7 +53,8 @@ def test_erzeugt_ein_bild_und_liefert_die_seite(aufbau):
 
 
 @pytest.mark.parametrize("aenderung", [
-    {"bild": "kein Bild"}, {"tiefe": als_text(1409)}, {"haare": "kein Bild"}, {"stoff": "kein Bild"}, {"linien": "kein Bild"}, {"werte": {"noseWidth": 2}}, {"seed": -1},
+    {"bild": "kein Bild"}, {"tiefe": als_text(1409)}, {"haare": "kein Bild"}, {"stoff": "kein Bild"}, {"linien": "kein Bild"},
+    {"flecken": "kein Bild"}, {"treue": "kein Bild"}, {"werte": {"noseWidth": 2}}, {"seed": -1},
 ])
 def test_weist_unbrauchbares_ab(aufbau, aenderung):
     auftrag = {"bild": als_text(), "tiefe": als_text(), "werte": {}, "seed": 1} | aenderung
@@ -70,63 +71,37 @@ def test_seite_laeuft_auch_wenn_das_modell_nicht_laedt(tmp_path):
         assert kunde.post("/api/gesicht", json=auftrag).status_code == 503
 
 
+def anteile(werte):
+    liste = beschreibungen(werte)
+    assert sum(a for _, a in liste) == pytest.approx(1) and all(a > 0 for _, a in liste)
+    return dict(liste)
+
+
 def test_beschreibungen_sind_stetig():
-    assert zwischen(0.5, HAUT) == [(HAUT[1], 1.0)]
-    assert zwischen(1, HAARE) == [(HAARE[-1], 1.0)]
-    for werte in ({}, {"faceGender": 0.3, "skinColor": 0.1, "hairColor": 0.6, "eyeColor": 0.9}):
-        liste = beschreibungen(werte)
-        assert sum(g for _, g in liste) == pytest.approx(1)
-        assert all("adult" in p and "30 years old" in p for p, _ in liste)
-    assert len(GESCHLECHT) == 2 and len(AUGEN) == 7 and len(LAENGEN) == 5
+    wuerfel = np.random.default_rng(1)
+    for _ in range(30):
+        werte = {name: float(wuerfel.random()) for name in STUFEN}
+        vorher = anteile(werte)
+        assert len(vorher) <= len(STUFEN) + 1
+        for name in STUFEN:
+            nachher = anteile(werte | {name: min(1.0, werte[name] + 1e-5)})
+            sprung = sum(abs(vorher.get(p, 0) - nachher.get(p, 0)) for p in vorher.keys() | nachher.keys())
+            assert sprung < 1e-3, name
 
 
-def test_beschreibungen_nennen_die_frisur():
+def test_beschreibungen_nennen_die_merkmale():
+    grund = {name: STANDARD.get(name, 0) for name in STUFEN if name not in MITTE}
+
     def einzige(**werte):
-        (prompt, anteil), = beschreibungen({"faceGender": 0, "eyeColor": 0, **werte})
-        assert anteil == pytest.approx(1)
-        return prompt
+        (satz, _), = beschreibungen({**grund, "faceGender": 0, "skinColor": 0, "eyeColor": 0, "hairColor": 0, **werte})
+        return satz
 
-    assert "short medium blonde hair combed back" in einzige()
-    assert einzige(hairWaves=0.3) == einzige()  # ohne offenes Haar gibt es keine Wellen
-    assert "long loose soft curly medium blonde hair" in einzige(hairLength=1, hairWaves=1)
-    assert "chin-length soft straight ginger red hair" in einzige(hairLength=0.5, hairColor=0.75)
-
-
-def test_alter_steht_im_text():
-    alle = {j: beschreibungen({"faceGender": 0, "faceAge": (j - 20) / 60}) for j in (20, 50, 80)}
-    assert all(f"{j} years old" in p for j, liste in alle.items() for p, _ in liste)
-
-
-def test_merkmale_setzen_stufenlos_ein():
-    grund = {"faceGender": 1, "faceAge": 1 / 6, "hairGrey": 0, "beardDensity": 1, "beardShape": 0}
-    assert abschnitte({}) == abschnitte(grund) == []  # ohne Merkmal bleibt der Text wie bisher
-    assert abschnitte({"faceAge": 0}) == []  # unter 30 gibt es keine Falten
-    werte = {"faceAge": 1, "beardLength": 0.01, "beardShape": 0.3, "originAfrican": 0.4, "hairGrey": 1, "skinScar": 1}
-    (falten, _), (bart, barttexte), (grau, _), (herkunft, _) = abschnitte(werte)
-    assert (falten, bart, grau, herkunft) == pytest.approx((1, 0.04, 1, 0.4))
-    assert sum(a for _, a in barttexte) == pytest.approx(1)
-    (_, [(voll, _)]), = abschnitte({"faceGender": 1, "beardLength": 0.75})
-    assert "adult man" in voll and "thick full beard" in voll
-
-
-def test_haare_folgen_dem_rendering():
-    maske = Image.new("L", (64, 64), 0)
-    maske.paste(255, (0, 0, 64, 32))
-    hell, dunkel = (Image.new("RGB", (64, 64), f) for f in ((200, 180, 120), (60, 40, 30)))
-
-    def oben_unten(*a):
-        ergebnis = np.array(angleichen.haare(*a)).astype(int)
-        return ergebnis[10, 32], ergebnis[55, 32]
-
-    oben, unten = oben_unten(hell, dunkel, maske, 1)
-    assert np.abs(oben - (60, 40, 30)).max() <= 2 and np.abs(unten - (200, 180, 120)).max() <= 2
-    oben, _ = oben_unten(hell, dunkel, maske, 0)  # auch bei heller Haut nicht heller, aber im eigenen Ton
-    assert oben.max() < 80
-    farbig = Image.new("RGB", (64, 64), (60, 20, 10))
-    ohne, mit = (np.array(angleichen.haare(farbig, dunkel, maske, 0, f)).astype(int)[10, 32] for f in (0, 1))
-    assert mit[0] - mit[2] < ohne[0] - ohne[2] - 10  # auf Wunsch auch im Farbton
-    oben, _ = oben_unten(dunkel, hell, maske, 0)  # nie aufhellen
-    assert np.abs(oben - (60, 40, 30)).max() <= 2
+    assert "adult" in einzige()
+    assert einzige(hairWaves=1) == einzige()  # ohne offenes Haar gibt es keine Wellen
+    assert einzige(hairLength=1, hairWaves=1) != einzige(hairLength=1)
+    assert "80 years old" in einzige(faceAge=1) and "wrinkled" in einzige(faceAge=1)
+    assert "beard" in einzige(faceGender=1, beardLength=1) and "beard" not in einzige(faceGender=1)
+    assert "freckles" in einzige(skinFreckles=1) and "freckles" not in einzige()
 
 
 def test_pullover_behaelt_die_farbe_des_renderings():
@@ -157,3 +132,28 @@ def test_im_profil_bleibt_der_mund_wie_er_ist():
     bild = Image.new("RGB", (400, 500))
     assert angleichen.ueblicher_mund([bild, bild], punkte) == [bild, bild]
     assert angleichen.mund(bild, punkte, punkte) is bild
+
+
+def test_freistellen_trennt_kopf_und_hintergrund():
+    bild = Image.new("RGB", (448, 560), (56, 56, 56))
+    tiefe = Image.new("RGB", bild.size)
+    for b, farbe in ((bild, (200, 160, 140)), (tiefe, "white")):
+        b.paste(farbe, (150, 150, 300, 560))
+    bild.paste((200, 150, 125), (310, 200, 314, 400))  # eine Strähne neben dem Kopf
+    haare = np.zeros((560, 448), np.float32)
+    haare[180:420, 290:300] = 1
+    ohne, mit = (np.array(angleichen.freistellen(bild, tiefe, h)) for h in (None, haare))
+    for ergebnis in (ohne, mit):
+        assert ergebnis[300, 225, 3] == 255 and ergebnis[50, 50, 3] == 0
+        assert np.abs(ergebnis[300, 225, :3].astype(int) - (200, 160, 140)).max() <= 2
+    assert mit[300, 312, 3] > 200 and ohne[300, 312, 3] < 60
+
+
+def test_ton_gleicht_nur_die_haut_im_grossen_an():
+    haut = np.zeros((128, 128), np.float32)
+    haut[:, :64] = 1
+    ki = np.full((128, 128, 3), 120, np.uint8)
+    ki[60:62, 30:32] = 90  # eine Falte
+    ergebnis = np.array(angleichen.ton(Image.fromarray(ki), Image.new("RGB", (128, 128), (160,) * 3), haut, 1)).astype(int)
+    assert abs(ergebnis[20, 20, 0] - 160) <= 3 and ergebnis[20, 110, 0] == 120
+    assert ergebnis[20, 31, 0] - ergebnis[60, 31, 0] > 25

@@ -133,7 +133,9 @@ export class Gesichtsszene {
     tKiSeite: { value: [null, null] as (Texture | null)[] },
     tKiSeiteTiefe: { value: [null, null] as (Texture | null)[] },
     kiSeite: { value: [0, 0] },
+    kiLinks: { value: false },
     kiKulisse: { value: [0, 0, 0] },
+    kiTreue: { value: 0 },
   };
   /** Wie weit die Bilder der Seiten schon eingeblendet sind. */
   private readonly seiteDa = [0, 0];
@@ -283,9 +285,10 @@ export class Gesichtsszene {
       const t = Math.max(0, Math.min(1, (x - von) / (bis - von)));
       return t * t * (3 - 2 * t);
     };
-    SEITEN.forEach((seite, i) => {
-      ki.kiSeite.value[i] = alles ? this.seiteDa[i] * uebergang(4, 18, blick.drehung * Math.sign(seite.drehung)) : 0;
+    SEITEN.forEach((_, i) => {
+      ki.kiSeite.value[i] = alles ? this.seiteDa[i] * uebergang(4, 18, Math.abs(blick.drehung)) : 0;
     });
+    ki.kiLinks.value = blick.drehung * SEITEN[0].drehung > 0;
     this.kulissen.forEach((kulisse, i) => {
       const winkel = Math.hypot(blick.drehung - (i ? SEITEN[i - 1].drehung : 0), blick.neigung);
       const da = alles ? ki.kiAnteil.value * this.kulisseDa * (i ? this.seiteDa[i - 1] : ki.kiBlende.value) : 0;
@@ -498,6 +501,16 @@ export class Gesichtsszene {
     }));
   }
 
+  /** Wo das Porträt von vorn auch in diesem Blick gut aufliegt, weiß auf schwarz. */
+  private treue(breite: number, blick: Blick): string {
+    this.ki.kiTreue.value = 1;
+    try {
+      return this.aufnahme(breite, blick, 0, false, true).bild;
+    } finally {
+      this.ki.kiTreue.value = 0;
+    }
+  }
+
   private fleckenbild(breite: number, werte: Werte, blick: Blick): string | undefined {
     const flecken = hautflecken(werte).filter((e) => e.deckkraft > 0.001);
     if (!flecken.length) return undefined;
@@ -522,6 +535,7 @@ export class Gesichtsszene {
         haare: this.haarmaske(breite, blick),
         stoff: this.stoffmaske(breite, blick),
         ...this.aufnahme(breite, blick, hintergrund, true, true),
+        treue: this.treue(breite, blick),
       }));
     } finally {
       this.seiteDa.splice(0, 2, ...da);

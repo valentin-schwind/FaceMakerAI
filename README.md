@@ -21,7 +21,7 @@ Voraussetzungen: [Node.js](https://nodejs.org) ab Version 22 und Python 3.11 bis
     pip install -r server/requirements.txt
     python server/app.py
 
-Danach http://127.0.0.1:8000 öffnen. Beim ersten Start lädt der Server etwa 6 GB Modelle herunter, das 3D-Modell ist
+Danach http://127.0.0.1:8000 öffnen. Beim ersten Start lädt der Server etwa 10 GB Modelle herunter, das 3D-Modell ist
 sofort bedienbar.
 
 Unter Windows ist die Zeile mit `--index-url` wichtig, sonst installiert `pip` ein PyTorch ohne Unterstützung für die
@@ -52,26 +52,31 @@ Anmeldung gibt es nicht.
 | `web/src/modelle.ts`, `shader.ts`, `szene.ts` | Verformung, Hautschattierung, Darstellung |
 | `web/src/ki.ts` | hält das KI-Gesicht auf dem Stand der Regler |
 | `server/bildmodell.py` | Rendering, Tiefenkarte und Kanten zu realistischem Bild |
-| `server/angleichen.py` | rückt den Mund auf seinen Platz und begrenzt die Helligkeit der Haare |
+| `server/angleichen.py` | rückt den Mund auf seinen Platz, gleicht Farben an und stellt den Kopf frei |
 | `tools/assets_konvertieren.py` | erzeugt `web/public/assets` aus dem alten Repo |
 | `tools/haut_ebenen.py` | erzeugt die Texturen für Falten, Sommersprossen, Muttermale, Narbe, Bart und graues Haar |
 
 ### Wie das KI-Gesicht entsteht
 
-Die Seite schickt das gerenderte Gesicht und seine Tiefenkarte an den Server. Stable Diffusion 1.5 (Realistic Vision
-5.1) macht daraus ein realistisches Bild, die Tiefenkarte hält dabei die Kopfform fest, die Kanten des Renderings
-Mund, Brauen und Lider. Geschlecht, Haut-, Haar- und Augenfarbe stehen zusätzlich im Text, zwischen zwei Stufen werden
-die Textvektoren gemischt. Make-up und Augenfarbe schwächt das Modell stark ab, deshalb legt die Seite sie danach aus
-dem 3D-Modell darüber. Make-up wirkt so ohne neues Bild. Sehr schmale und breite Münder zieht das Modell zur Mitte
-zurück. Der Server verschiebt die Lippen deshalb danach auf ihre Stelle im 3D-Modell. Haare werden höchstens so hell
-wie im 3D-Modell und übernehmen neben dunkler Haut auch dessen Farbton und Kontrast.
+Die Seite schickt das gerenderte Gesicht und seine Tiefenkarte an den Server. Stable Diffusion XL (RealVisXL Lightning)
+macht daraus in sechs Schritten ein Foto von 896 × 1120 Punkten. Die Tiefenkarte hält dabei die Kopfform fest, die Kanten
+des Renderings Mund, Brauen und Lider. Alle Merkmale stehen zusätzlich in einem Satz. Zwischen zwei Stufen eines Reglers
+werden die Textvektoren gemischt, so ändert sich das Bild stufenlos (`beschreibungen` in `server/bildmodell.py`). Je
+älter das Gesicht, desto weniger darf sich das Bild vom Rendering lösen, sonst glättet das Modell die Falten.
 
-In der Mitte liegt das KI-Bild wie eine Haut auf dem 3D-Modell (`projiziere` in `web/src/szene.ts`). Gerechnet wird es
-immer von vorn, die Seite wirft es aus dieser Kamera auf das Modell. Dort haftet es: Beim Drehen und Verformen geht es
-mit, neue Farben werden darauf übertragen, und das nächste KI-Bild blendet weich darüber. Hals und Stellen, die von vorn
-nur schräg oder gar nicht zu sehen sind, behalten beim Drehen die Farben des 3D-Modells, an den Ton des KI-Bildes
-angeglichen und mit dessen Schatten. Die Kamera dreht sich höchstens 45 Grad zur Seite und 30 Grad nach oben und unten, dahinter wirken die
-Augen verzerrt.
+Make-up und Augenfarbe schwächt das Modell stark ab, deshalb legt die Seite sie danach aus dem 3D-Modell darüber.
+Make-up wirkt so ohne neues Bild. Sehr schmale und breite Münder zieht das Modell zur Mitte zurück, der Server verschiebt
+die Lippen deshalb danach auf ihre Stelle im 3D-Modell. Zuletzt stellt er den Kopf frei, damit am Umriss echte Haarspitzen
+stehen und nicht die Strähnen des 3D-Modells.
+
+In der Mitte liegt das KI-Bild wie eine Haut auf dem 3D-Modell (`projiziere` in `web/src/szene.ts`). Dort haftet es: Beim
+Drehen und Verformen geht es mit, neue Farben werden darauf übertragen, und das nächste KI-Bild blendet weich darüber.
+Ruhen die Regler eine halbe Sekunde, rechnet der Server im Hintergrund noch je ein Bild für die linke und die rechte
+Seite. Grundlage ist der gedrehte Kopf, auf dem schon das Gesicht von vorn liegt. Wo es unverzerrt aufliegt, bleibt es
+unverändert, neu entstehen nur Schläfe, Wange, Ohr, Haare und Hals. Das Drehen selbst löst keine Rechnung aus. Solange
+die Seiten fehlen, zeigen schräge Stellen die Farben des 3D-Modells, an das KI-Bild angeglichen.
+
+Die Kamera dreht sich höchstens 45 Grad zur Seite und 30 Grad nach oben und unten, dahinter wirken die Augen verzerrt.
 
 ### Wie die Frisur entsteht
 
@@ -83,11 +88,11 @@ FaceMaker zurückgekämmt, und Wellen, Strähnen und Volumen haben keine Wirkung
 ### Alter, Haut, Bart und Herkunft
 
 Der Text allein bewirkt beim Bildmodell wenig, deshalb zeigt schon das 3D-Modell alle Merkmale. Falten sind eine
-Texturebene je Geschlecht, gewonnen aus zwei Bildern des Bildmodells (`tools/vorlagen`), dazu hängen Lider und
-Mundwinkel und die Lippen werden dünner. Der Bart besteht aus 16.000 einzelnen Haaren. Bei kurzen Bärten bekommt der Server für die Kanten ein zweites Rendering ohne
-Stoppeln, sonst würden daraus dunkle Krümel. Sommersprossen, Muttermale und Narbe legt die Seite wie das Make-up erst
-auf das fertige KI-Bild, sie wirken deshalb sofort. Jedes andere Merkmal hat einen eigenen Textabschnitt,
-der stufenlos einsetzt (`abschnitte` in `server/bildmodell.py`).
+Texturebene je Geschlecht, gewonnen aus zwei Bildern eines Bildmodells (`tools/vorlagen`), dazu hängen Lider und
+Mundwinkel und die Lippen werden dünner. Der Bart besteht aus 16.000 einzelnen Haaren. Bei kurzen Bärten bekommt der
+Server für die Kanten ein zweites Rendering ohne Stoppeln, sonst würden daraus dunkle Krümel. Sommersprossen, Muttermale
+und Narbe lässt das Modell fast ganz weg. Der Server legt sie auf das fertige Gesicht und arbeitet sie in einem zweiten,
+schwachen Durchgang in die Haut ein.
 
 Die Regler für die Herkunft ändern nur Gesichtszüge, nie die Hautfarbe. Null ist das europäische Durchschnittsgesicht der
 alten Modelle.
@@ -116,4 +121,5 @@ Die Reglerwerte heißen wie im alten Datensatz und haben denselben Bereich von 0
 ## Herkunft
 
 Modelle und Texturen stammen aus dem alten FaceMaker (GPL v2), die neuen Hautebenen aus `tools/haut_ebenen.py`. Die Schrift Figtree steht unter der SIL Open
-Font License, das Bildmodell unter der CreativeML OpenRAIL-M.
+Font License, das Bildmodell RealVisXL unter der CreativeML OpenRAIL++-M, das Steuernetz (xinsir ControlNet Union) unter Apache 2.0
+und der Bilddecoder (sdxl-vae-fp16-fix) unter MIT.

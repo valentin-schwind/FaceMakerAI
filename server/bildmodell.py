@@ -66,15 +66,19 @@ FALTEN = [
 
 @dataclass(frozen=True)
 class Einstellungen:
-    staerke: float = 0.75  # wie weit sich das Bild vom Rendering lösen darf
-    staerke_seite: float = 0.5  # dasselbe für die Seiten, dort steckt schon das fertige Gesicht von vorn im Startbild
+    # Wie weit sich das Bild vom Startbild lösen darf, für ein junges und für ein ganz altes Gesicht: Bei zu viel Freiheit
+    # glättet das Modell Falten weg. In der Seite steckt schon das fertige Gesicht von vorn, deshalb genügt dort weniger.
+    staerke: tuple[float, float] = (0.75, 0.6)
+    staerke_seite: tuple[float, float] = (0.5, 0.38)
+    staerke_flecken: float = 0.25  # wie frei Sommersprossen, Muttermale und Narbe in die Haut eingearbeitet werden
+    nachtrag_flecken: float = 0.5
+    schritte: int = 6
+    schritte_seite: int = 5
+    schritte_flecken: int = 2
     tiefe: float = 0.5  # wie streng die Tiefenkarte gilt
     kanten: float = 0.75  # wie streng die Kanten gelten
-    staerke_flecken: float = 0.3  # wie frei Sommersprossen, Muttermale und Narbe in die Haut eingearbeitet werden
-    nachtrag_flecken: float = 0.5
     steuerung_bis: float = 0.7  # danach zeichnet das Modell frei
-    schritte: int = 8  # davon wird der Anteil `staerke` gerechnet
-    seed: int = 7
+    seed: int = 42
 
 
 def beschreibe(stufen: dict[str, int]) -> str:
@@ -120,6 +124,23 @@ def beschreibungen(werte: dict[str, float]) -> list[tuple[str, float]]:
     return list(ergebnis.items())
 
 
+class Zeitplan(EulerAncestralDiscreteScheduler):
+    """Verteilt die Schritte gleichmäßig ab einem beliebigen Anteil Rauschen.
+
+    Sonst rastet die Stärke auf ganze Schritte ein, und das Gesicht springt, wenn ein Regler sie verändert.
+    """
+
+    beginn = 1.0
+
+    def set_timesteps(self, num_inference_steps: int, device=None):
+        super().set_timesteps(num_inference_steps, device=device)
+        zeiten = self.beginn * len(self.alphas_cumprod) * np.arange(num_inference_steps, 0, -1) / num_inference_steps - 1
+        alle = (((1 - self.alphas_cumprod) / self.alphas_cumprod) ** 0.5).float().cpu().numpy()
+        rauschen = np.append(np.interp(zeiten, np.arange(len(alle)), alle), 0)
+        self.sigmas = torch.from_numpy(rauschen.astype(np.float32))
+        self.timesteps = torch.from_numpy(zeiten.astype(np.float32)).to(device)
+
+
 def kantenbild(bild: Image.Image, ohne: np.ndarray | None = None) -> Image.Image:
     """Die Linien des Renderings, außer dort, wo die Maske `ohne` deckt. Das Weichzeichnen hält Poren und Hautflecken heraus."""
     kanten = cv2.Canny(cv2.GaussianBlur(np.array(bild.convert("L")), (0, 0), 1.6), 25, 60)
@@ -160,8 +181,7 @@ class Bildmodell:
         self.pipe = StableDiffusionXLControlNetUnionImg2ImgPipeline.from_pretrained(
             "SG161222/RealVisXL_V5.0_Lightning", controlnet=steuernetz, vae=vae, variant="fp16", torch_dtype=typ)
         # Ohne den Zufall in jedem Schritt überzieht ein regelmäßiges Muster die Haut.
-        self.pipe.scheduler = EulerAncestralDiscreteScheduler.from_config(
-            self.pipe.scheduler.config, timestep_spacing="trailing")
+        self.pipe.scheduler = Zeitplan.from_config(self.pipe.scheduler.config)
         self.pipe.set_progress_bar_config(disable=True)
         self.pipe.to(self.geraet)
         self._texte: dict[str, tuple[torch.Tensor, torch.Tensor]] = {}
@@ -188,11 +208,13 @@ class Bildmodell:
         self, bild: Image.Image, tiefe: Image.Image, werte: dict[str, float],
         seed: int | None = None, haare: Image.Image | None = None, stoff: Image.Image | None = None,
         linien: Image.Image | None = None, flecken: Image.Image | None = None, seite: bool = False,
+        treue: Image.Image | None = None,
     ) -> Image.Image:
         """`linien` ist das Rendering ohne Bartstoppeln und Flecken, aus ihm entstehen die Kanten.
 
         `flecken` sind Sommersprossen, Muttermale und Narbe auf weißem Grund. Das Modell lässt sie sonst fast ganz weg.
         Bei einer `seite` zeigt `bild` den gedrehten Kopf, auf dem schon das KI-Gesicht von vorn liegt.
+        Wo die Maske `treue` deckt, liegt es unverzerrt auf und bleibt erhalten, sonst wechselte die Person beim Drehen.
         """
         e = self.einstellungen
         # Das Modell rechnet in Zweiunddreißigsteln.
@@ -211,38 +233,49 @@ class Bildmodell:
         if punkte is not None:
             start, tiefe, linien = angleichen.ueblicher_mund([start, tiefe, linien], punkte)
         worte, ganzes = self._textvektor(werte)
+        # Falten glättet das Modell gern. Je älter das Gesicht, desto strenger gelten ihre Linien.
+        alt = max(0.0, (werte.get("faceAge", STANDARDALTER) - STANDARDALTER) / (1 - STANDARDALTER))
         vorgaben = [tiefe, kantenbild(linien, offen)]
 
-        def male(anfang: Image.Image, staerke: float) -> Image.Image:
+        def male(anfang: Image.Image, staerke: float, schritte: int) -> Image.Image:
+            self.pipe.scheduler.beginn = staerke
             return self.pipe(
                 prompt_embeds=worte,
                 pooled_prompt_embeds=ganzes,
                 image=anfang,
                 control_image=vorgaben,
                 control_mode=[TIEFE, KANTEN],
-                strength=staerke,
-                num_inference_steps=e.schritte,
+                strength=1.0,  # den Anfang bestimmt der Zeitplan
+                num_inference_steps=schritte,
                 guidance_scale=1.0,
-                controlnet_conditioning_scale=[e.tiefe, e.kanten],
+                controlnet_conditioning_scale=[e.tiefe, e.kanten + 0.25 * alt],
                 control_guidance_end=e.steuerung_bis,
                 # Der Zufall kommt immer von der CPU, dann liefert jeder Rechner dasselbe Startrauschen.
                 generator=torch.Generator("cpu").manual_seed(e.seed if seed is None else seed),
             ).images[0]
 
-        ki = male(start, e.staerke_seite if seite else e.staerke)
+        jung, greis = e.staerke_seite if seite else e.staerke
+        ki = male(start, jung + (greis - jung) * alt, e.schritte_seite if seite else e.schritte)
         if seite:
             haut = (np.array(tiefe.convert("L")) > 2).astype(np.float32)
             for andere in (maske, np.array(lies(stoff, "L")).astype(np.float32) / 255 if stoff is not None else None):
                 haut = haut if andere is None else haut * (1 - andere)
             ki = angleichen.ton(ki, start, haut)
+        fest = None
+        if treue is not None:
+            fest = cv2.GaussianBlur(np.array(lies(treue, "L")), (0, 0), 7)
+            ki = Image.composite(start, ki, Image.fromarray(fest))
         punkte_ki = self._landmarken(ki) if punkte is not None else None
         if punkte_ki is not None:
             ki = angleichen.mund(ki, punkte_ki, punkte)
         if flecken is not None:
+            weiss = Image.new("RGB", groesse, "white")
             flecken = lies(flecken, "RGB")
-            ki = male(ImageChops.multiply(ki, flecken), e.staerke_flecken)
+            if fest is not None:  # von vorn sind sie dort schon da
+                flecken = Image.composite(weiss, flecken, Image.fromarray(fest))
+            ki = male(ImageChops.multiply(ki, flecken), e.staerke_flecken, e.schritte_flecken)
             # Große Flecken und die Narbe glättet das Modell dabei wieder, ein Hauch davon kommt deshalb noch einmal darüber.
-            ki = ImageChops.multiply(ki, Image.blend(Image.new("RGB", groesse, "white"), flecken, e.nachtrag_flecken))
+            ki = ImageChops.multiply(ki, Image.blend(weiss, flecken, e.nachtrag_flecken))
         if stoff is not None:
             ki = angleichen.stoff(ki, rendering, lies(stoff, "RGB"))
         return angleichen.freistellen(ki, tiefe, maske)

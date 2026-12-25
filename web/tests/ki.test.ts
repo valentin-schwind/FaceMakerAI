@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { KiGesicht, type Zustand } from "../src/ki";
 import { Verlauf } from "../src/verlauf";
 
-function aufbau(dauer = 0.3) {
+function aufbau(dauer = 0.3, seiten?: number[]) {
   const offen: ((r: Response) => void)[] = [];
   const zustaende: Zustand[] = [];
   const gezeigt: string[] = [];
@@ -14,6 +14,12 @@ function aufbau(dauer = 0.3) {
       return { auftrag: { bild: u.wert, tiefe: "", haare: "", stoff: "", werte: {}, seed: 1 }, stand: { werte: {} } };
     },
     zeige: (b) => void gezeigt.push(b.type),
+    seiten: seiten && (() => seiten),
+    vorlageSeite: (seite) => {
+      u.gesendet.push(`${u.wert}${seite}`);
+      return { bild: "", tiefe: "", haare: "", stoff: "", seite: true, werte: {}, seed: 1 };
+    },
+    zeigeSeite: (seite, b) => void gezeigt.push(`${seite}:${b.type}`),
     melde: (z) => zustaende.push(z),
     hole: (async (pfad: string) =>
       pfad === "api/status"
@@ -66,6 +72,33 @@ describe("KI-Gesicht", () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(u.gesendet).toEqual(["a", "b"]);
     expect(gezeigt).toEqual(["bild/a", "bild/b", "bild/a"]);
+  });
+
+  it("rechnet die Seiten erst, wenn die Regler ruhen, und behält sie", async () => {
+    vi.useFakeTimers();
+    const { ki, u, antworte, gezeigt } = aufbau(0.3, [0, 1]);
+    await ki.verbinde();
+    await vi.advanceTimersByTimeAsync(100);
+    await antworte("a");
+    await vi.advanceTimersByTimeAsync(400);
+    expect(u.gesendet).toEqual(["a"]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(u.gesendet).toEqual(["a", "a0"]);
+    await antworte("links");
+    expect(u.gesendet).toEqual(["a", "a0", "a1"]);
+
+    // Eine Änderung geht vor, die Seite des alten Gesichts erscheint nicht mehr.
+    u.wert = "b";
+    ki.geaendert();
+    await antworte("rechts");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(u.gesendet).toEqual(["a", "a0", "a1", "b"]);
+    await antworte("b");
+    u.wert = "a";
+    ki.geaendert();
+    await vi.advanceTimersByTimeAsync(700);
+    expect(u.gesendet).toHaveLength(4);
+    expect(gezeigt).toEqual(["bild/a", "0:bild/links", "bild/b", "bild/a", "0:bild/links", "1:bild/rechts"]);
   });
 
   it("wartet auf langsamen Rechnern, bis die Regler ruhen", async () => {

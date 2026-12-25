@@ -18,6 +18,8 @@ export interface Vorlage {
   flecken?: string;
   /** Der gedrehte Kopf, auf dem schon das KI-Gesicht von vorn liegt. */
   seite?: boolean;
+  /** Wo dieses Gesicht in der Seite gut aufliegt, weiß auf schwarz. Dort bleibt es, wie es ist. */
+  treue?: string;
   werte: Record<string, number>;
   seed: number;
 }

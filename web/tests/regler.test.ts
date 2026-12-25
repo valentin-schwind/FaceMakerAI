@@ -72,9 +72,10 @@ describe("Regler", () => {
     for (const [name, wert] of gewichte(w)) expect(wert, name).toBeLessThanOrEqual(1);
   });
 
-  it("geben dem Bildmodell nichts, was erst danach auf die Haut kommt", () => {
-    const w = { ...standardwerte(), skinFreckles: 1, skinMoles: 1, skinScar: 1, lipStick: 1, rouge: 1, eyeShadow: 1 };
-    expect(ohneMakeup(w)).toEqual(standardwerte());
+  it("geben dem Bildmodell Hautflecken mit, aber kein Make-up", () => {
+    const flecken = { ...standardwerte(), skinFreckles: 1, skinMoles: 1, skinScar: 1 };
+    const w = { ...flecken, lipStick: 1, rouge: 1, eyeShadow: 1 };
+    expect(ohneMakeup(w)).toEqual(flecken);
     expect(ebenen("face", w).length).toBe(ebenen("face", standardwerte()).length + 6);
   });
 

@@ -33,9 +33,10 @@ class Auftrag(BaseModel):
     stoff: Annotated[str | None, Field(max_length=MAX_BILD)] = None  # dasselbe für den Pullover
     linien: Annotated[str | None, Field(max_length=MAX_BILD)] = None  # Rendering ohne Bartstoppeln und Flecken, für die Kanten
     flecken: Annotated[str | None, Field(max_length=MAX_BILD)] = None  # Sommersprossen, Muttermale und Narbe auf Weiß
+    treue: Annotated[str | None, Field(max_length=MAX_BILD)] = None  # wo das Gesicht von vorn in der Seite gut aufliegt
     seite: bool = False  # der gedrehte Kopf, auf dem schon das KI-Gesicht von vorn liegt
     werte: Annotated[dict[str, Annotated[float, Field(ge=0, le=1)]], Field(max_length=64)]
-    seed: Annotated[int, Field(ge=0, le=2**32 - 1)] = 7
+    seed: Annotated[int, Field(ge=0, le=2**32 - 1)] = 42
 
 
 def lies_bild(daten: str) -> Image.Image:
@@ -96,9 +97,10 @@ def baue_app(lade: Callable = lade_modell, seite: Path = SEITE) -> FastAPI:
         stoff = lies_bild(auftrag.stoff) if auftrag.stoff else None
         linien = lies_bild(auftrag.linien) if auftrag.linien else None
         flecken = lies_bild(auftrag.flecken) if auftrag.flecken else None
+        treue = lies_bild(auftrag.treue) if auftrag.treue else None
         with sperre:  # die Grafikkarte rechnet ein Bild nach dem anderen
             start = time.perf_counter()
-            ergebnis = modell.erzeuge(bild, tiefe, auftrag.werte, auftrag.seed, haare, stoff, linien, flecken, auftrag.seite)
+            ergebnis = modell.erzeuge(bild, tiefe, auftrag.werte, auftrag.seed, haare, stoff, linien, flecken, auftrag.seite, treue)
             zustand["dauer"] = round(time.perf_counter() - start, 2)
         puffer = io.BytesIO()
         ergebnis.save(puffer, "WEBP", quality=92, exact=True)  # auch die Farben unter durchsichtigen Stellen
