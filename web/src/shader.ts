@@ -412,8 +412,9 @@ float nasenfalten() {
 
 /** Zähne (2) oder die dunkle Mundhöhle dahinter (1). Weiter hinten und zu den Lippen hin wird es dunkler. */
 vec3 mundhoehle(vec3 n, vec3 v, float tiefe) {
-  vec3 zahn = vec3(0.6, 0.53, 0.44) * (0.45 + 0.55 * max(dot(n, v), 0.0)) * (1.0 - smoothstep(0.004, 0.016, vMund.x * vMund.x) * 0.8);
-  return mix(vec3(0.03, 0.008, 0.006), zahn, step(1.5, tiefe));
+  const vec3 DUNKEL = vec3(0.03, 0.008, 0.006);
+  vec3 zahn = mix(vec3(0.6, 0.53, 0.44) * (0.45 + 0.55 * max(dot(n, v), 0.0)), DUNKEL, smoothstep(0.004, 0.0115, vMund.x * vMund.x));
+  return mix(DUNKEL, zahn, step(1.5, tiefe));
 }
 
 const vec3 WEICH = vec3(0.75, 0.375, 0.1875);
