@@ -3,7 +3,7 @@
 import {
   CanvasTexture, Color, MeshBasicMaterial, DirectionalLight, DoubleSide, FrontSide, LinearSRGBColorSpace, Mesh, NoColorSpace, PerspectiveCamera,
   DataTexture, DataUtils, DepthTexture, HalfFloatType, LinearFilter, Matrix4, RGBAFormat, Texture, NearestFilter, Raycaster, Scene, WebGLRenderTarget, ShaderMaterial, UniformsLib, UniformsUtils, Vector2, Vector3, WebGLRenderer, PCFShadowMap,
-  SRGBColorSpace, Group, MeshStandardMaterial, PlaneGeometry,
+  SRGBColorSpace, Group, MeshStandardMaterial, PlaneGeometry, CustomBlending, OneFactor, ZeroFactor,
 } from "three";
 import { Bart, bartVon, waechst } from "./bart";
 import { HAARFORM, KOERPER, TEILE, TEXTUREN, ebenen, gewichte, iris, istHaar, fuerKanten, hautflecken, makeup, ohneMakeup, type Ebene, type Teil } from "./gesicht";
@@ -191,6 +191,8 @@ export class Gesichtsszene {
   /** Frisur und Bart im neuen und im vorigen Porträt. */
   private kiFrisur = ["", ""];
   private readonly kiEbenen: Partial<Record<Teil, string>> = {};
+  /** Ob Haare weich auslaufen, siehe `weich` im Shader. */
+  private readonly weich = { value: 1 };
   /** Ob Barthaare das KI-Bild auf Haut und Hintergrund prüfen, siehe `haarPruefen` im Shader. */
   private readonly bartPruefen = { value: 0 };
   private readonly nurHals = { value: false };
@@ -720,10 +722,12 @@ export class Gesichtsszene {
     const kiAnteil = this.ki.kiAnteil.value;
     this.ki.kiAnteil.value = Number(mitKi); // Vorlagen zeigen immer das reine 3D-Modell
     this.stelleKi(blick, mitKi);
+    this.weich.value = 0;
     r.setPixelRatio(1);
     r.setSize(breite, hoehe, false);
     r.render(this.szene, kamera);
     danach(kamera);
+    this.weich.value = 1;
     this.ki.kiAnteil.value = kiAnteil;
     r.setClearColor(0, 0);
     r.setPixelRatio(altesVerhaeltnis);
@@ -797,7 +801,13 @@ export class Gesichtsszene {
       transparent: durchsichtig,
       side: durchsichtig || istHaar(teil) ? DoubleSide : FrontSide,
       uniforms: UniformsUtils.clone(UniformsLib.lights),
+      ...(istHaar(teil) && {
+        // Halb gedeckte Haarspitzen mischt die Kantenglättung. Der Alphawert darf dabei nicht durch das Bild scheinen.
+        alphaToCoverage: true, blending: CustomBlending,
+        blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneFactor,
+      }),
     });
+    material.uniforms.weich = this.weich;
     material.uniforms.tFarbe = { value: this.texturen[teil] };
     material.uniforms.tRelief = { value: relief };
     Object.assign(material.uniforms, this.ki, { tKiFarbe: this.kiFarben[teil] });

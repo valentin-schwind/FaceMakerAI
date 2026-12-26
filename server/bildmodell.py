@@ -36,9 +36,10 @@ TIEFE, KANTEN = 1, 3  # so heißen die Vorgaben im ControlNet
 STUFEN = {
     "faceGender": ["woman", "man"],
     "faceAge": ["20", "30", "40", "50", "60", "80", "95"],  # das Modell zeichnet Alte zu jung, siehe text_aelter
-    "skinColor": ["very dark brown skin", "medium brown skin", "very pale skin"],
+    "skinColor": ["very dark brown skin", "brown skin", "light olive skin", "fair skin", "very pale skin"],
+    "skinDetails": ["flawless smooth skin", "visible skin pores", "rough uneven skin with large pores and blemishes"],
     "hairColor": ["black", "brown", "medium blonde", "ginger red", "light platinum blonde"],
-    "hairGrey": ["{farbe}", "greying {farbe}", "grey"],
+    "hairGrey": ["{farbe}", "salt-and-pepper grey {farbe}", "grey"],
     # Bei der ersten Länge ist das Haar zurückgekämmt, Wellen gibt es dort nicht.
     "hairLength": [
         "full head of thick {farbe} hair slicked back", "short {wellen} {farbe} hair", "chin-length {wellen} {farbe} hair",
@@ -47,7 +48,7 @@ STUFEN = {
     # Krauses Haar steht ab, seine Länge heißt deshalb anders.
     "hairCoils": ["", "voluminous {farbe} hair in tight springy corkscrew curls", "{farbe} afro, dense kinky coily hair texture"],
     "eyeColor": ["black", "brown", "amber", "vivid green", "deep blue", "bright light blue", "light grey"],
-    "beardLength": ["", "light {farbe} beard stubble", "short trimmed {farbe} {form}", "thick {farbe} {form}", "very long {farbe} {form}"],
+    "beardLength": ["", "light {farbe} beard stubble", "short trimmed {farbe} {form}", "thick {farbe} {form}", "very long bushy {farbe} {form} hanging down to the chest"],
     "beardShape": ["moustache", "goatee and moustache", "full beard"],
     "hairBangs": ["", "wispy side-swept bangs", "full bangs over the forehead"],
     "skinFreckles": ["", "freckles", "many freckles all over the face"],
@@ -59,7 +60,7 @@ STUFEN = {
 }
 STANDARDALTER = 1 / 6
 STANDARD = {"faceAge": STANDARDALTER, "eyeColor": 1 / 6, "beardShape": 1.0}  # sonst die Mitte oder bei Merkmalen null
-MITTE = {"faceGender", "skinColor", "hairColor"}
+MITTE = {"faceGender", "skinColor", "hairColor", "skinDetails"}
 # Die Zahl allein lässt das Modell jünger aussehen, deshalb steht das Alter dreimal im Text.
 ALTERSWORT = ["young", "", "", "middle-aged", "elderly", "very old", "very old"]
 FALTEN = [
@@ -77,6 +78,11 @@ FORMEN = [
     "noseCartilage", "noseShape", "lipRatio", "mouthWidth", "mouthHeight", "mouthDepth", "mouthOverlap", "mouthVolume",
     "jawShape", "jawChin", "jawLength", "cheeksBone", "foreheadHeight"]
 
+# Formen, die man von vorn vor allem an Licht und Schatten erkennt, mit ihrer Zone in `angleichen.RELIEF`
+SCHATTENFORMEN = {
+    "noseBridge": ("nase", 1.0), "noseCartilage": ("nase", 1.0), "noseShape": ("nase", 0.7), "noseWidth": ("nase", 0.7),
+    "eyeDepth": ("augen", 0.7), "cheeksBone": ("wangen", 0.8), "jawChin": ("kinn", 0.9)}
+
 
 @dataclass(frozen=True)
 class Einstellungen:
@@ -87,6 +93,7 @@ class Einstellungen:
     staerke_seite: tuple[float, float, float] = (0.6, 0.6, 0.6)
     staerke_gekaemmt: float = 0.5  # höchstens so viel Freiheit an den Seiten von zurückgekämmtem Haar
     staerke_extrem: float = 0.62  # höchstens so viel Freiheit bei einer Form ganz am Ende der Regler
+    staerke_langer_bart: float = 0.58  # ebenso beim längsten Bart, sonst malt das Modell nur einen kurzen
     # Danach zeichnet das Modell das Bild von vorn noch einmal leicht nach. Erst dabei entstehen Poren und einzelne Haare,
     # und Sommersprossen, Muttermale und Narbe wachsen in die Haut ein.
     feinschliff: float = 0.35
@@ -96,6 +103,9 @@ class Einstellungen:
     text_aelter: float = 0.3
     text_bartlos: float = 0.6  # so stark hebt sich ein glatt rasierter Mann im Text von einem bärtigen ab
     text_lockig: float = 0.7
+    text_langer_bart: float = 0.7
+    text_schnurrbart: float = 0.8
+    schnurrbart: float = 0.75  # so deckend liegt er vor dem zweiten Durchgang auf dem Bild
     text_betont: tuple[float, float] = (0.5, 0.6)  # mit etwa 60 und mit 80 Jahren
     falten_tief: float = 2.2  # um so viel kräftiger zeigt das Startbild die Falten mit 80 Jahren
     nachtrag_flecken: float = 0.5
@@ -116,6 +126,15 @@ def anteil_extrem(werte: dict[str, float]) -> float:
     return x * x * (3 - 2 * x)
 
 
+def schattenzonen(werte: dict[str, float]) -> dict[str, float]:
+    """Wie stark `angleichen.relief` je Zone gilt: gar nicht in der Mitte der Regler, voll ab drei Vierteln der Strecke."""
+    zonen: dict[str, float] = {}
+    for name, (zone, anteil) in SCHATTENFORMEN.items():
+        weit = min(1.0, abs(2 * werte.get(name, 0.5) - 1) / 0.75)
+        zonen[zone] = max(zonen.get(zone, 0.0), anteil * weit)
+    return zonen
+
+
 def beschreibe(stufen: dict[str, int]) -> str:
     """Ein Satz zum Gesicht, wenn jeder Regler genau auf einer Stufe steht.
 
@@ -133,7 +152,7 @@ def beschreibe(stufen: dict[str, int]) -> str:
         w["beardLength"].format(farbe=farbe, form=w["beardShape"]) or ("clean-shaven" if w["faceGender"] == "man" else ""),
         w["skinFreckles"], w["skinMoles"], w["skinScar"], f"{w['eyeColor']} eyes"]
     return (
-        f"raw photo of an {person}, {w['faceAge']} years old, visible skin pores, " + ", ".join(filter(None, merkmale))
+        f"raw photo of an {person}, {w['faceAge']} years old, {w['skinDetails']}, " + ", ".join(filter(None, merkmale))
         + ", neutral expression, plain dark grey background, grey sweatshirt, window light")
 
 
@@ -332,6 +351,14 @@ class Bildmodell:
         if lockig > 0:
             glatt = self._textvektor({**werte, "faceAge": im_text, "hairCoils": 0, "hairWaves": 0})
             worte, ganzes = (a + e.text_lockig * lockig * (a - g) for a, g in zip((worte, ganzes), glatt))
+        lang = max(0.0, 2 * werte.get("beardLength", 0) - 1)
+        if lang > 0:  # sonst endet jeder Bart dicht unter dem Kinn
+            kurz = self._textvektor({**werte, "faceAge": im_text, "beardLength": 0.5})
+            worte, ganzes = (a + e.text_langer_bart * lang * (a - k) for a, k in zip((worte, ganzes), kurz))
+        schnurr = max(0.0, 1 - 2 * werte.get("beardShape", 1)) * min(1.0, 3 * werte.get("beardLength", 0))
+        if schnurr > 0:  # ein Schnurrbart allein bleibt sonst fast unsichtbar, siehe auch `angleichen.schnurrbart`
+            ohne = self._textvektor({**werte, "faceAge": im_text, "beardLength": 0})
+            worte, ganzes = (a + e.text_schnurrbart * schnurr * (a - o) for a, o in zip((worte, ganzes), ohne))
         extrem = anteil_extrem(werte)
 
         def vorgaben(tiefe: Image.Image, linien: Image.Image) -> list[Image.Image]:
@@ -358,13 +385,14 @@ class Bildmodell:
 
         staerke = float(np.interp(alt, (0, 0.6, 1), e.staerke_seite if seite else e.staerke))
         staerke = min(staerke, zwischen((staerke, e.staerke_extrem), extrem))
+        staerke = min(staerke, zwischen((staerke, e.staerke_langer_bart), max(lang, 0.7 * schnurr)))
         if seite and gekaemmt is not None:  # sonst wird aus zurückgekämmtem Haar eine Glatze
             staerke = min(staerke, e.staerke_gekaemmt)
         ki = male(start, staerke, e.schritte_seite if seite else e.schritte, vorgaben(tiefe, linien))
+        haut = (np.array(umriss.convert("L")) > 2).astype(np.float32)
+        for andere in (maske, np.array(lies(stoff, "L")).astype(np.float32) / 255 if stoff is not None else None):
+            haut = haut if andere is None else haut * (1 - andere)
         if seite:
-            haut = (np.array(umriss.convert("L")) > 2).astype(np.float32)
-            for andere in (maske, np.array(lies(stoff, "L")).astype(np.float32) / 255 if stoff is not None else None):
-                haut = haut if andere is None else haut * (1 - andere)
             ki = angleichen.ton(ki, start, haut)
             if gekaemmt is not None:
                 ki = angleichen.ton(ki, start, gekaemmt, 1.0)
@@ -379,9 +407,16 @@ class Bildmodell:
             ki = angleichen.mund(ki, punkte_ki, punkte)
             if alt > 0:
                 ki = angleichen.entspanne(ki, punkte_ki, tief)
+            ki = angleichen.hautton(ki, punkte_ki, rendering, punkte, haut)
             ki = angleichen.brauenfarbe(ki, punkte_ki, rendering, punkte, maske, werte.get("eyebrowsLength", 0.5))
             if bartlos > 0:
                 ki = angleichen.rasiere(ki, punkte_ki, bartlos)
+            ki = angleichen.relief(ki, punkte_ki, rendering, punkte, schattenzonen(werte))
+            if schnurr > 0 and maske is not None:
+                ki = angleichen.schnurrbart(ki, punkte_ki, start, maske, e.schnurrbart * schnurr)
+        grau = werte.get("hairGrey", 0)
+        if offen is not None and not seite and grau > 0:
+            ki = angleichen.haarfarbe(ki, rendering, offen, min(1.0, 2 * grau))
         if flecken is not None:
             flecken = lies(flecken, "RGB")
             ki = ImageChops.multiply(ki, flecken)
@@ -396,17 +431,30 @@ class Bildmodell:
                 ki = angleichen.mund(ki, punkte_ki, punkte)
                 if alt > 0:
                     ki = angleichen.hebe_brauen(angleichen.entspanne(ki, punkte_ki, tief), punkte_ki, tief)
+                ki = angleichen.hautton(ki, punkte_ki, rendering, punkte, haut)
                 ki = angleichen.brauenfarbe(ki, punkte_ki, rendering, punkte, maske)
+                # Einen Teil der Schatten hat das Modell dabei wieder geglättet.
+                ki = angleichen.relief(ki, punkte_ki, rendering, punkte, {z: 0.6 * a for z, a in schattenzonen(werte).items()})
+            if punkte_ki is not None:
+                ki = angleichen.poren(ki, punkte_ki, haut, float(np.interp(werte.get("skinDetails", 0.5), (0, 0.5, 1), (0.35, 1, 2))))
         if flecken is not None:
             # Große Flecken und die Narbe glättet das Modell dabei, ein Hauch davon kommt deshalb noch einmal darüber.
             ki = ImageChops.multiply(ki, Image.blend(Image.new("RGB", groesse, "white"), flecken, e.nachtrag_flecken))
         if stoff is not None:
             stoff = lies(stoff, "L")
             ki = angleichen.stoff(ki, rendering, stoff)
+        # Bis zu diesem Anteil der Bildhöhe gilt der Umriss des 3D-Modells. Halb graues Haar sieht aus wie der Hintergrund.
+        dicht_bis = 0
+        if offen is not None and 0.2 < grau < 0.9:
+            dicht_bis = 1
+        elif lockig > 0.2:
+            dicht_bis = 0.65
+        elif offen is not None and werte.get("hairBangs", 0) > 0.2:
+            dicht_bis = 0.5
         ki = angleichen.freistellen(
             ki, umriss, maske, gekaemmt, None if stoff is None else np.array(stoff).astype(np.float32) / 255,
-0.65 if lockig > 0.2 else 0.5 if offen is not None and werte.get("hairBangs", 0) > 0.2 else 0)
+            dicht_bis)
         if offen is not None and not seite:  # die Seiten richten sich schon nach dem Bild von vorn
-            ki = angleichen.haarfarbe(ki, rendering, offen)
+            ki = angleichen.haarfarbe(ki, rendering, offen, min(1.0, 2 * grau))
         # Das Gesicht von vorn, das auf der Seite schon liegt, hat sein Korn bereits.
         return angleichen.korn(ki, None if treue is None else 1 - np.array(lies(treue, "L")).astype(np.float32) / 255)

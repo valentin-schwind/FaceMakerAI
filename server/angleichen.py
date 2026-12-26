@@ -46,6 +46,19 @@ BARTZONE = [
     132, 58, 172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397, 288, 361, 411, 327, 2, 98, 187]
 BRAUEN = ([70, 63, 105, 66, 107, 55, 65, 52, 53, 46], [300, 293, 334, 296, 336, 285, 295, 282, 283, 276])
 
+AUGEN = (
+    [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246],
+    [263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466])
+# Je Zone in `relief`: wie breit ihre Schatten sind und wie viel kräftiger als im Rendering sie gelten
+WEITE_UND_KRAFT = {"nase": (0.14, 1.0), "augen": (0.14, 1.3), "wangen": (0.3, 1.6), "kinn": (0.2, 1.6)}
+# Zonen für `relief`, je Zone eine oder zwei Flächen
+RELIEF = {
+    "nase": ([168, 193, 417, 245, 465, 129, 358, 98, 327, 2, 1, 49, 279],),
+    "augen": ([70, 105, 107, 55, 193, 245, 121, 120, 119, 118, 117, 111, 35], [300, 334, 336, 285, 417, 465, 350, 349, 348, 347, 346, 340, 265]),
+    "wangen": ([117, 118, 101, 206, 212, 214, 172, 58, 132, 123], [346, 347, 330, 426, 432, 434, 397, 288, 361, 352]),
+    "kinn": ([204, 424, 170, 395, 152, 18],),
+}
+
 
 def _lade_modell() -> bytes:
     if ABLAGE.is_file():
@@ -232,6 +245,51 @@ def brauenfarbe(
     return Image.fromarray((neu - 1).clip(0, 255).round().astype(np.uint8))
 
 
+def relief(ki: Image.Image, punkte: np.ndarray, rendering: Image.Image, soll: np.ndarray, wo: dict[str, float]) -> Image.Image:
+    """Überträgt weiche Schatten und Lichter des Renderings auf Nase, Augenhöhlen und andere Zonen.
+
+    Nasenrücken oder tief liegende Augen sieht man von vorn nur daran, und das Bildmodell malt dort sonst das Übliche.
+    `wo` nennt je Zone aus `RELIEF`, wie stark sie gilt. Lippen, Augen und Brauen bleiben, wie sie sind.
+    """
+    breite = float(np.ptp(punkte[SCHLAEFEN, 0]))
+    if frontal(punkte) < -0.1 or breite < 50 or not any(a > 0 for a in wo.values()):
+        return ki
+    bild = np.array(ki.convert("RGB")).astype(np.float32) + 1
+
+    def flaeche(ecken: list[int], p: np.ndarray, rand: float) -> np.ndarray:
+        maske = np.zeros(bild.shape[:2], np.uint8)
+        cv2.fillConvexPoly(maske, cv2.convexHull(p[ecken].round().astype(np.int32)), 1)
+        return cv2.dilate(maske, np.ones((2 * round(rand * breite) + 1,) * 2, np.uint8))
+
+    def form(b: np.ndarray, p: np.ndarray, weite: float) -> np.ndarray:
+        """Wie hell die Haut an jedem Punkt gegenüber ihrer weiten Umgebung ist, ohne Poren."""
+        haut = flaeche(OVAL, p, 0)
+        for ecken in (LIPPEN, *BRAUEN, *AUGEN):
+            haut[flaeche(ecken, p, 0.012) > 0] = 0
+        hell = np.repeat(np.log(b.mean(-1))[..., None], 2, -1)  # OpenCV ließe eine einzelne Farbebene weg
+        haut = haut.astype(np.float32)
+        return (_verwischt(hell, haut, 0.02 * breite) - _verwischt(hell, haut, weite * breite))[..., 0]
+
+    vorlage = np.array(rendering.convert("RGB")).astype(np.float32) + 1
+    fehlt = np.zeros(bild.shape[:2], np.float32)
+    for name, anteil in wo.items():
+        if anteil <= 0:
+            continue
+        weite, kraft = WEITE_UND_KRAFT[name]
+        zone = np.zeros(bild.shape[:2], np.float32)
+        for ecken in RELIEF[name]:
+            zone = np.maximum(zone, flaeche(ecken, punkte, 0.01))
+        for ecken in (LIPPEN, *BRAUEN, *AUGEN):
+            zone[flaeche(ecken, punkte, 0.012) > 0] = 0
+        zone = cv2.GaussianBlur(zone, (0, 0), 0.25 * weite * breite if weite > 0.2 else 0.015 * breite)
+        fehlt += anteil * zone * (kraft * form(vorlage, soll, weite) - form(bild, punkte, weite))
+    fehlt *= cv2.GaussianBlur(cv2.erode(flaeche(OVAL, punkte, 0), np.ones((9, 9), np.uint8)).astype(np.float32), (0, 0), 3)
+    # Schatten auf Haut sind warm, Lichter fast weiß. Kräftige Lichter sähen nach Glanz aus.
+    fehlt = np.where(fehlt > 0, 0.16 * np.tanh(fehlt / 0.16), np.maximum(fehlt, -0.5))[..., None]
+    mehr = np.exp(fehlt * np.where(fehlt < 0, (0.9, 1.0, 1.1), (0.9, 1.0, 1.05)))
+    return Image.fromarray((bild * mehr - 1).clip(0, 255).round().astype(np.uint8))
+
+
 def rasiere(ki: Image.Image, punkte: np.ndarray, staerke: float) -> Image.Image:
     """Nimmt Stoppeln und Bartschatten weg, die das Bildmodell bei Männern ohne Bart erfindet.
 
@@ -253,6 +311,21 @@ def rasiere(ki: Image.Image, punkte: np.ndarray, staerke: float) -> Image.Image:
     glatt = cv2.GaussianBlur(cv2.morphologyEx(hell, cv2.MORPH_CLOSE, kern), (0, 0), 0.008 * breite)
     mehr = np.clip(glatt / hell, 1, 1.8)
     return Image.fromarray((bild * (1 + (mehr - 1) * zone * staerke)[..., None] - 1).clip(0, 255).round().astype(np.uint8))
+
+
+def schnurrbart(ki: Image.Image, punkte: np.ndarray, start: Image.Image, haare: np.ndarray, anteil: float) -> Image.Image:
+    """Legt den Schnurrbart des Startbilds auf das Gesicht. Echte Haare macht der zweite Durchgang daraus."""
+    links, rechts = sorted(punkte[MUNDWINKEL, 0])
+    weit = 0.3 * (rechts - links)
+    if frontal(punkte) < -0.1 or weit < 5:
+        return ki
+    zone = np.zeros(haare.shape, np.float32)
+    oben, unten = round(punkte[NASE, 1]), round(punkte[MUNDWINKEL, 1].max() + weit)
+    zone[max(0, oben):unten, max(0, round(links - weit)):round(rechts + weit)] = 1
+    zone *= haare
+    # Zwischen den dicken Strähnen des 3D-Modells wäre Haut zu sehen, etwas weichgezeichnet deckt er gleichmäßiger.
+    wo = np.clip(cv2.GaussianBlur(zone, (0, 0), 0.004 * ki.width) * 1.3, 0, 1) * anteil
+    return Image.composite(start.convert("RGB"), ki.convert("RGB"), Image.fromarray((wo * 255).round().astype(np.uint8)))
 
 
 def _lab(bild: Image.Image) -> np.ndarray:
@@ -277,19 +350,24 @@ def stoff(ki: Image.Image, rendering: Image.Image, maske: Image.Image) -> Image.
     return _uebernimm(vorher, vorher + versatz, deckung)
 
 
-def haarfarbe(ki: Image.Image, rendering: Image.Image, haare: np.ndarray) -> Image.Image:
-    """Offenes Haar behält den Farbton des Renderings, Helligkeit und Glanz bleiben. Sonst wird aus Dunkelblond oft Rot."""
+def haarfarbe(ki: Image.Image, rendering: Image.Image, haare: np.ndarray, hell: float = 0.0) -> Image.Image:
+    """Offenes Haar behält den Farbton des Renderings, Helligkeit und Glanz bleiben. Sonst wird aus Dunkelblond oft Rot.
+
+    `hell` sagt, wie weit auch die Helligkeit folgt. Halb graues Haar malt das Bildmodell sonst braun.
+    """
     sicher = haare > 0.9
     if sicher.sum() < 200:
         return ki
     vorher = _lab(ki)
     versatz = np.median(_lab(rendering)[sicher], 0) - np.median(vorher[sicher], 0)
-    versatz[0] = 0
+    versatz[0] = np.clip(hell * versatz[0], 0, 40)
+    # Tiefe Schatten im Haar sind fast farblos, mit dem vollen Versatz würden sie bunt.
+    tiefe = np.clip(vorher[..., :1] / max(float(np.median(vorher[sicher], 0)[0]), 1), 0, 1)
     # Das Modell zeichnet seinen eigenen Umriss. Haut, Pullover und Hintergrund neben den Haaren behalten ihre Farbe.
     fremd = np.linalg.norm(vorher[..., 1:] - np.median(vorher[sicher], 0)[1:], axis=-1)
     if ki.mode == "RGBA":
         haare = haare * np.array(ki.getchannel("A")).astype(np.float32) / 255
-    neu = _uebernimm(vorher, vorher + versatz, haare * np.clip(2 - fremd / 10, 0, 1))
+    neu = _uebernimm(vorher, vorher + versatz * tiefe, haare * np.clip(2 - fremd / 10, 0, 1))
     if ki.mode == "RGBA":
         neu.putalpha(ki.getchannel("A"))
     return neu
@@ -303,6 +381,58 @@ def ton(ki: Image.Image, start: Image.Image, haut: np.ndarray, anteil: float = 0
     neu, alt = (np.array(b.convert("RGB")).astype(np.float32) for b in (ki, start))
     versatz = _verwischt(alt - neu, haut, 0.07 * ki.width) * cv2.GaussianBlur(haut, (0, 0), 2)[..., None]
     return Image.fromarray(np.clip(neu + anteil * versatz, 0, 255).round().astype(np.uint8))
+
+
+def hautton(
+    ki: Image.Image, punkte: np.ndarray, rendering: Image.Image, soll: np.ndarray, haut: np.ndarray, anteil: float = 0.85,
+) -> Image.Image:
+    """Bringt die Haut auf die Farbe des Renderings, gemessen an den Wangen.
+
+    Das Bildmodell malt fast jede Haut hell und rosig, auch mit der passenden Beschreibung. Die Lichter und Schatten bleiben,
+    nur der Ton ändert sich. Im Foto ist Haut heller als im Rendering, das gleicht die Kurve aus.
+    """
+    breite = float(np.ptp(punkte[SCHLAEFEN, 0]))
+    if frontal(punkte) < -0.1 or frontal(soll) < -0.1 or breite < 50:
+        return ki
+    bild = np.array(ki.convert("RGB")).astype(np.float32) + 1
+
+    def wangen(b: np.ndarray, p: np.ndarray) -> np.ndarray:
+        r = max(2, round(0.06 * breite))
+        orte = (p[[50, 280, 117, 346]].round().astype(int)).clip(r, None)
+        return np.median(np.concatenate([b[y - r:y + r, x - r:x + r].reshape(-1, 3) for x, y in orte]), 0)
+
+    ziel = cv2.cvtColor((wangen(np.array(rendering.convert("RGB")), soll) / 255).astype(np.float32)[None, None], cv2.COLOR_RGB2LAB)
+    vorher = ziel[..., 0].copy()
+    ziel[..., 0] = np.interp(ziel[..., 0], (0, 18, 33, 47, 53, 59, 100), (20, 36, 47, 60.5, 67, 72, 100))
+    # Aufgehellt braucht Haut auch mehr Farbe, sonst wird sie grau. Ganz helle ist im Rendering fast farblos.
+    ziel[..., 1:] *= np.minimum(ziel[..., 0] / np.maximum(vorher, 1), 1.65)[..., None] * (0.8, 0.77)
+    ziel[..., 1:] = np.maximum(ziel[..., 1:], (7.5, 9.5))
+    faktor = np.clip(255 * cv2.cvtColor(ziel, cv2.COLOR_LAB2RGB)[0, 0] / wangen(bild, punkte), 0.5, 1.3) ** anteil
+    frei = np.zeros(bild.shape[:2], np.uint8)
+    for ecken in AUGEN:
+        cv2.fillPoly(frei, [punkte[ecken].round().astype(np.int32)], 1)
+    deckung = cv2.GaussianBlur(haut * (1 - frei).astype(np.float32), (0, 0), 2)[..., None]
+    return Image.fromarray((bild * faktor ** deckung - 1).clip(0, 255).round().astype(np.uint8))
+
+
+def poren(ki: Image.Image, punkte: np.ndarray, haut: np.ndarray, staerke: float) -> Image.Image:
+    """Glättet Poren und kleine Unebenheiten (`staerke` unter 1) oder hebt sie hervor. Augen, Brauen und Lippen bleiben."""
+    breite = float(np.ptp(punkte[SCHLAEFEN, 0]))
+    if abs(staerke - 1) < 0.01 or frontal(punkte) < -0.1 or breite < 50:
+        return ki
+    bild = np.array(ki.convert("RGB")).astype(np.float32) + 1
+    frei = np.zeros(bild.shape[:2], np.uint8)
+    for ecken in (LIPPEN, *BRAUEN, *AUGEN):
+        cv2.fillConvexPoly(frei, cv2.convexHull(punkte[ecken].round().astype(np.int32)), 1)
+    frei = cv2.dilate(frei, np.ones((2 * round(0.03 * breite) + 1,) * 2, np.uint8)).astype(np.float32)
+    # Am Rand der Haut liegen einzelne Haare, die sollen nicht mit verschwinden.
+    innen = cv2.erode(haut, np.ones((2 * round(0.015 * breite) + 1,) * 2, np.uint8))
+    wo = cv2.GaussianBlur(innen * (1 - frei), (0, 0), 0.01 * breite)[..., None]
+    fein = np.log(bild) - np.log(cv2.bilateralFilter(bild, 0, 30, 0.012 * breite))
+    if staerke > 1:  # Poren sind Schatten und etwas größer als das Korn, das sonst bunt mitwüchse
+        fein = cv2.GaussianBlur(fein.mean(-1), (0, 0), 0.0025 * breite)[..., None]
+    fein = np.clip(fein, -0.2, 0.12)  # Muttermale und Glanzlichter sind keine Poren
+    return Image.fromarray((bild * np.exp((staerke - 1) * fein * wo) - 1).clip(0, 255).round().astype(np.uint8))
 
 
 def flecken(ki: Image.Image, start: Image.Image, haut: np.ndarray, anteil: float = 0.7) -> Image.Image:
@@ -347,7 +477,7 @@ def freistellen(
     Die Tiefenkarte sagt ungefähr, wo der Kopf ist. Am Umriss entscheidet das Bild selbst: Jeder Punkt ist dort eine
     Mischung aus dem Hintergrund und der Farbe des Kopfs daneben. Weiter draußen darf nur neben `haare` etwas stehen.
     Wo sie `anliegend` sind, gibt es keine Lücken. Graues Haar hätte sonst Löcher, es sieht aus wie der Hintergrund. Ebenso der graue Pullover,
-    für ihn gilt `stoff`, und bis zum Anteil `dicht_bis` der Bildhöhe Haar, das dicht am Kopf liegt.
+    für ihn gilt `stoff`, und bis zum Anteil `dicht_bis` der Bildhöhe Haar, das dicht am Kopf liegt. Ab 1 ist der ganze Umriss dicht.
     """
     bild = np.array(ki.convert("RGB")).astype(np.float32) / 255
     h, b = bild.shape[:2]
@@ -411,6 +541,8 @@ def freistellen(
         deckung = np.where(kopf > 0, np.maximum(deckung, 1 - aussen), deckung)
     if dicht_bis:  # weiter unten hängt das Haar frei, dort muss der Punkt immer tiefer im Kopf liegen
         rand = np.interp(np.arange(h) / h, (0.75 * dicht_bis, 1.1 * dicht_bis), (14, 90))[:, None] * b / 896
+        if dicht_bis >= 1:  # Haar in der Farbe des Hintergrunds, dort hilft nur der Umriss
+            rand[:] = 2 * b / 896
         tief = cv2.distanceTransform(cv2.copyMakeBorder(kopf, 1, 1, 1, 1, cv2.BORDER_REPLICATE), cv2.DIST_L2, 5)[1:-1, 1:-1]
         deckung = np.maximum(deckung, np.clip((tief - rand) / (12 * b / 896), 0, 1))
     deckung = np.where(innen > 0, 1, deckung * cv2.GaussianBlur(band.astype(np.float32), (0, 0), 3))

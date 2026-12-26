@@ -97,6 +97,14 @@ FaceMaker zurückgekämmt, und die übrigen Formregler für das Haar haben keine
 Krauses Haar steht rund vom Kopf ab, die Haarlänge bestimmt dann die Größe des Afros. Damit er ganz ins Bild passt, geht
 der Ausschnitt der KI-Bilder dafür etwas weiter auf (`ausschnitt` in `web/src/szene.ts`). Pony und Scheitel wirken dann kaum noch.
 
+Nasenrücken, Nasenknorpel, Augenhöhle, Wangen und Kinngrübchen erkennt man von vorn fast nur an Licht und Schatten, und
+dort malt das Bildmodell gern das Übliche. Der Server überträgt deshalb die weichen Schatten des Renderings auf diese
+Zonen, je weiter der Regler von der Mitte weg steht, desto stärker (`relief`).
+
+Die Hautfarbe übernahm das Bildmodell kaum, fast jede Haut wurde hell und rosig. Der Server bringt sie deshalb nach jedem
+Durchgang auf die Farbe des Renderings (`hautton`). Eine Kurve hebt dabei die Helligkeit, denn im Foto ist Haut heller.
+Der Regler „Details“ glättet Poren oder hebt sie hervor (`poren`) und steht zusätzlich im Text.
+
 Das Bildmodell passt die Brauen gern den Haaren an. Der Server bringt sie danach auf die Farbe des 3D-Modells, gemessen an
 der Haut um sie herum (`brauenfarbe` in `server/angleichen.py`). Männern ohne Bart zeichnet das Modell gern Stoppeln, die nimmt der
 Server vor dem Nachzeichnen weg (`rasiere`).
@@ -130,6 +138,11 @@ Bildmodell selbst mitbringt. Vor einer Studie sollten die Regler deshalb an echt
   30 Jahre entspricht dem bisherigen Gesicht. Gruppen lassen sich am Titel auf- und zuklappen.
 - Die Schattierung folgt der Verformung. Früher blieb sie bei jeder Form die des Durchschnittsgesichts.
 - Haarfarben gehen ohne durchscheinende Haut ineinander über.
+- Manche Regler endeten bei Formen, die es bei Menschen nicht gibt: Augenabstand, Augendrehung, Nasenlänge, schmale Nase,
+  breiter Nasenrücken, schmaler Mund, Mundhöhe und dicker Hals. Sie enden jetzt früher (`GRENZE` in `web/src/gesicht.ts`), bei 60
+  bis 85 % der alten Form. Die Werte sind nach Augenschein geschätzt. Gespeicherte Gesichter sehen dort etwas gemäßigter
+  aus als im alten FaceMaker. Wer Daten der alten Studie genau nachstellen will, leert diese Liste.
+- Ganz helle und ganz dunkle Haut sind nicht mehr fast weiß und fast schwarz, die Pupille heller Augen ist schwarz.
 - Studie, Fragebogen und das Speichern von Nutzerdaten sind nicht enthalten.
 
 Die Reglerwerte heißen wie im alten Datensatz und haben denselben Bereich von 0 bis 1.

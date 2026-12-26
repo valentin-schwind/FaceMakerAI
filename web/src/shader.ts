@@ -90,6 +90,7 @@ uniform sampler2D tHaarform;
 uniform float kiAnteil;
 uniform float kiBlende;
 uniform float kiSchraeg;
+uniform float weich; // 1 auf dem Bildschirm, 0 in Vorlagen für das Bildmodell
 uniform float haarPruefen; // 0 bei Stoppeln: Dort darf zwischen den Haaren des Porträts Haut zu sehen sein. Bei Haut: 1, wenn darauf ein Bart liegt
 uniform sampler2D tKiSeite[2]; // der gedrehte Kopf, links und rechts
 uniform sampler2D tKiSeiteTiefe[2];
@@ -465,7 +466,16 @@ void main() {
         #ifdef BART // auch in der Vorlage für die Seiten, sonst malt das Bildmodell die Borsten über dem Bart von vorn nach
           gilt = max(gilt, haarPruefen * smoothstep(2.0, 16.0, kiSchraeg));
         #endif
-        if (kiKahl * gilt * kiAnteil > 0.35) discard;
+        // Auf dem Bildschirm läuft sie weich aus (die Kantenglättung macht aus dem Alphawert Deckung), in Vorlagen hart.
+        float kahl = kiKahl * gilt * kiAnteil;
+        if (kahl > mix(0.35, 0.6, weich)) discard;
+        float deckung = 1.0 - smoothstep(0.15, 0.6, kahl);
+        #ifndef BART // zur Spitze hin immer durchsichtiger, sonst endet der Pony gezackt wie ein Kamm
+          deckung *= 1.0 - smoothstep(0.8, 1.0, vStelle);
+        #endif
+        // Die Kantenglättung kennt nur wenige Stufen, ein feines Muster (interleaved gradient noise) verdeckt sie.
+        if (deckung < 1.0) deckung += 0.25 * (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5);
+        bild.a = mix(1.0, clamp(deckung, 0.0, 1.0), weich * kiAnteil);
       #endif
       bild.rgb = mix(bild.rgb, ki.rgb, kiAnteil);
     #endif

@@ -44,6 +44,13 @@ describe("Regler", () => {
     expect([...gewichte(standardwerte())]).toEqual([["male", 0.5]]);
   });
 
+  it("enden bei Formen, die es bei Menschen gibt, und bleiben dazwischen gleichmäßig", () => {
+    const abstand = (eyeDistance: number) => gewichte({ ...standardwerte(), eyeDistance }).get("eyes_wide") ?? 0;
+    expect(abstand(1)).toBeCloseTo(0.6);
+    expect(abstand(0.75)).toBeCloseTo(0.3);
+    expect(gewichte({ ...standardwerte(), earSize: 1 }).get("ears_big")).toBe(1);
+  });
+
   it("wirken alle: jeder ändert Form oder Farbe", () => {
     const bild = (w: ReturnType<typeof standardwerte>) =>
       JSON.stringify([[...gewichte(w)], TEILE.map((t) => ebenen(t, w)), frisurVon({ ...w, hairLength: 1 }), w.hairLength,

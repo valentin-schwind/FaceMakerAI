@@ -46,7 +46,7 @@ export const HERKUNFT: Record<string, Record<string, number>> = {
   originEastAsian: {
     nose_thick: 0.38, gesicht_breit: 0.47, eyes_wide: 0.08, nose_cartilage_small: 0.31, chin_square: 0.04, eyes_asian: 0.8,
   },
-  originSouthAsian: { nose_thick: 0.25, nose_hooked: 0.15, eyes_almond: 0.4, eyes_cavernous: 0.25, lips_full: 0.2 },
+  originSouthAsian: { nose_thick: 0.25, nose_hooked: 0.3, eyes_almond: 0.6, eyes_big: 0.2, eyes_cavernous: 0.45, lips_full: 0.3 },
 };
 
 /** Zusammen höchstens ein ganzes Gesicht, sonst würden sich mehrere Herkünfte zu Übertreibungen addieren. */
@@ -62,6 +62,15 @@ const SCHIEF: Record<string, number> = {
   "chin_square|rechts": 0.6, "cheeks_scraggy|links": 0.35, "ears_big|rechts": 0.5,
 };
 
+/**
+ * Manche Formen des alten FaceMaker gehen weit über das hinaus, was es bei Menschen gibt. Ihr Regler endet jetzt bei diesem
+ * Anteil der alten Form, geschätzt nach Augenschein.
+ */
+const GRENZE: Record<string, number> = {
+  eyes_narrow: 0.65, eyes_wide: 0.6, eyes_rotation_in: 0.8, eyes_rotation_out: 0.8, nose_thin: 0.7, nose_long: 0.75, nose_short: 0.85,
+  nose_bridgethick: 0.8, lips_narrow: 0.8, lips_up: 0.65, lips_down: 0.65, throat_thick: 0.7,
+};
+
 /** Gewichte je Morphziel. Die Namen folgen den Zielen des Gesichts (`eyes_big`, `nose_long`, ...). */
 export function gewichte(werte: Werte): Map<string, number> {
   const g = new Map<string, number>();
@@ -71,8 +80,8 @@ export function gewichte(werte: Werte): Map<string, number> {
   for (const r of REGLER) {
     const w = werte[r.name];
     if (r.art === "zweiseitig") {
-      setze(r.unten, 1 - 2 * w);
-      setze(r.oben, 2 * w - 1);
+      setze(r.unten, (1 - 2 * w) * (GRENZE[r.unten] ?? 1));
+      setze(r.oben, (2 * w - 1) * (GRENZE[r.oben] ?? 1));
     } else if (r.art === "formfolge") {
       const [i, anteil] = zwischenStufen(w, r.formen.length);
       setze(r.formen[i], 1 - anteil);
@@ -164,8 +173,9 @@ export function ebenen(teil: Teil, w: Werte): Ebene[] {
 
   if (teil === "face") {
     normal("skin_base", 1);
-    normal("skin_noDetails_dark", 1 - 2 * w.skinColor);
-    normal("skin_noDetails_bright", 2 * w.skinColor - 1);
+    // Die beiden Enden sind fast schwarz und fast weiß gezeichnet, so etwas gibt es nicht.
+    normal("skin_noDetails_dark", 0.9 * (1 - 2 * w.skinColor));
+    normal("skin_noDetails_bright", 0.72 * (2 * w.skinColor - 1));
     mal("skin_details", w.skinDetails);
     alle.push({ bild: "skin_age_female", deckkraft: gealtert(w) * (1 - w.faceGender), mischung: "hard-light" });
     alle.push({ bild: "skin_age_male", deckkraft: gealtert(w) * w.faceGender, mischung: "hard-light" });

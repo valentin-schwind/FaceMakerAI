@@ -2,6 +2,7 @@ import base64
 import io
 import time
 
+import cv2
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
@@ -93,7 +94,7 @@ def test_beschreibungen_nennen_die_merkmale():
     grund = {name: STANDARD.get(name, 0) for name in STUFEN if name not in MITTE}
 
     def einzige(**werte):
-        (satz, _), = beschreibungen({**grund, "faceGender": 0, "skinColor": 0, "eyeColor": 0, "hairColor": 0, **werte})
+        (satz, _), = beschreibungen({**grund, "faceGender": 0, "skinColor": 0, "eyeColor": 0, "hairColor": 0, "skinDetails": 0.5, **werte})
         return satz
 
     assert "adult" in einzige()
@@ -104,6 +105,7 @@ def test_beschreibungen_nennen_die_merkmale():
     assert "95 years old" in einzige(faceAge=1) and "wrinkled" in einzige(faceAge=1)
     assert "beard" in einzige(faceGender=1, beardLength=1) and "beard" not in einzige(faceGender=1)
     assert "clean-shaven" in einzige(faceGender=1) and "clean-shaven" not in einzige()
+    assert "smooth" in einzige(skinDetails=0) and "rough" in einzige(skinDetails=1)
     assert "freckles" in einzige(skinFreckles=1) and "freckles" not in einzige()
 
 
@@ -285,3 +287,61 @@ def test_ton_gleicht_nur_die_haut_im_grossen_an():
     ergebnis = np.array(angleichen.ton(Image.fromarray(ki), Image.new("RGB", (128, 128), (160,) * 3), haut, 1)).astype(int)
     assert abs(ergebnis[20, 20, 0] - 160) <= 3 and ergebnis[20, 110, 0] == 120
     assert ergebnis[20, 31, 0] - ergebnis[60, 31, 0] > 25
+
+
+def test_relief_uebertraegt_schatten_nur_in_der_zone():
+    punkte = np.zeros((478, 2))
+    winkel = np.linspace(0, 2 * np.pi, len(angleichen.OVAL), endpoint=False)
+    punkte[angleichen.OVAL] = np.stack([200 + 140 * np.sin(winkel), 200 - 180 * np.cos(winkel)], -1)
+    punkte[angleichen.LIPPEN] = (200, 300)
+    punkte[[*angleichen.AUGEN[0], *angleichen.BRAUEN[0]]] = (120, 130)
+    punkte[[*angleichen.AUGEN[1], *angleichen.BRAUEN[1]]] = (280, 130)
+    nase = angleichen.RELIEF["nase"][0]
+    punkte[nase] = [(200 + 35 * np.sin(k), 200 + 50 * np.cos(k)) for k in np.linspace(0, 2 * np.pi, len(nase))]
+    punkte[[1, 234, 454]] = [(200, 220), (60, 200), (340, 200)]
+    ki = Image.new("RGB", (400, 400), (200, 160, 140))
+    vorlage = Image.new("RGB", (400, 400), (150, 110, 90))
+    vorlage.paste((110, 80, 65), (175, 170, 190, 230))  # ein Schatten neben dem Nasenrücken
+    neu = np.array(angleichen.relief(ki, punkte, vorlage, punkte, {"nase": 1.0})).astype(int)
+    assert neu[200, 182].mean() < 160 and np.abs(neu[200, 100] - (200, 160, 140)).max() <= 1
+    assert angleichen.relief(ki, punkte, vorlage, punkte, {"nase": 0.0}) is ki
+
+
+def test_hautton_folgt_dem_rendering_und_laesst_die_augen():
+    punkte = np.zeros((478, 2))
+    punkte[[1, 234, 454]] = [(200, 220), (60, 200), (340, 200)]
+    punkte[[50, 280, 117, 346]] = [(120, 230), (280, 230), (130, 215), (270, 215)]
+    for ecken, x in zip(angleichen.AUGEN, (130, 270)):
+        punkte[ecken] = [(x + 20 * np.cos(k), 150 + 10 * np.sin(k)) for k in np.linspace(0, 2 * np.pi, len(ecken), endpoint=False)]
+    ki = Image.new("RGB", (400, 400), (200, 160, 145))
+    haut = np.ones((400, 400), np.float32)
+    haut[:, 390:] = 0
+
+    def nach(farbe):
+        return np.array(angleichen.hautton(ki, punkte, Image.new("RGB", (400, 400), farbe), punkte, haut)).astype(int)
+
+    dunkel, hell = nach((75, 45, 32)), nach((160, 135, 120))
+    assert dunkel[300, 200].sum() < 0.7 * hell[300, 200].sum()
+    assert np.abs(dunkel[150, 130] - (200, 160, 145)).max() <= 2 and np.abs(dunkel[300, 399] - (200, 160, 145)).max() <= 2
+
+
+def test_poren_werden_glatter_oder_kraeftiger():
+    punkte = np.zeros((478, 2))
+    punkte[[1, 234, 454]] = [(200, 220), (60, 200), (340, 200)]
+    zufall = cv2.GaussianBlur(np.random.default_rng(1).normal(0, 12, (400, 400)), (0, 0), 1)[..., None]
+    ki = Image.fromarray((np.array([200, 160, 140]) + zufall).clip(0, 255).astype(np.uint8))
+    haut = np.zeros((400, 400), np.float32)
+    haut[:, :300] = 1
+    unruhe = {s: np.array(angleichen.poren(ki, punkte, haut, s))[200:380, :, 0] for s in (0.2, 1, 3)}
+    assert unruhe[0.2][:, 50:250].std() < 0.8 * unruhe[1][:, 50:250].std() < 0.7 * unruhe[3][:, 50:250].std()
+    assert np.array_equal(unruhe[0.2][:, 330:], unruhe[1][:, 330:])
+
+
+def test_schnurrbart_liegt_nur_am_mund():
+    punkte = np.zeros((478, 2))
+    punkte[[1, 234, 454, 61, 291]] = [(200, 200), (60, 180), (340, 180), (150, 260), (250, 260)]
+    ki, start = Image.new("RGB", (400, 400), (200, 160, 140)), Image.new("RGB", (400, 400), (40, 30, 20))
+    haare = np.zeros((400, 400), np.float32)
+    haare[230:250, 140:260] = haare[230:250, 20:60] = 1
+    neu = np.array(angleichen.schnurrbart(ki, punkte, start, haare, 1.0)).astype(int)
+    assert neu[240, 200].mean() < 60 and neu[240, 40].mean() > 160 and neu[300, 200].mean() > 160
