@@ -10,7 +10,7 @@ from PIL import Image
 
 import angleichen
 from app import baue_app
-from bildmodell import MITTE, STANDARD, STUFEN, anteil_extrem, beschreibungen, kantenbild, schattenzonen, staerke_ausdruck
+from bildmodell import MITTE, STANDARD, STUFEN, anteil_extrem, beschreibungen, ekel, kantenbild, schattenzonen, staerke_ausdruck
 
 
 class Attrappe:
@@ -116,9 +116,9 @@ def test_staerke_des_ausdrucks():
     assert werte == pytest.approx([1, 1, 0.5, 0, 0.5, 1]) and staerke_ausdruck({}) == 0
 
 
-def test_nasenfalten_nur_bei_ekel():
-    assert schattenzonen({"expression": 0.2})["nasenfalten"] == pytest.approx(1)
-    assert all("nasenfalten" not in schattenzonen({"expression": x}) for x in (0, 0.4, 0.8, 1))
+def test_ekel_gilt_nur_auf_seiner_stufe():
+    assert [ekel({"expression": x}) for x in (0, 0.1, 0.2, 0.3, 0.4, 0.8, 1)] == pytest.approx([0, 0.5, 1, 0.5, 0, 0, 0])
+    assert ekel({}) == 0
 
 
 def test_pullover_behaelt_die_farbe_des_renderings():

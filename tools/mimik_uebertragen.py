@@ -21,7 +21,7 @@ import numpy as np
 from PIL import Image
 from scipy.interpolate import RBFInterpolator
 from scipy.sparse import coo_matrix
-from scipy.sparse.csgraph import connected_components
+from scipy.sparse.csgraph import connected_components, dijkstra
 from scipy.spatial import cKDTree
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "server"))
@@ -33,13 +33,14 @@ AUSDRUCK = {
     # AU 12 mit AU 6 und 7: Erst wenn die Augen mitlachen, wirkt ein Lächeln echt.
     "mimik_freude": {"mouthSmile": 0.78, "cheekSquint": 0.75, "eyeSquint": 0.45, "browDown": 0.05, "mouthDimple": 0.12},
     "offen_freude": {"mouthUpperUp": 0.42, "mouthLowerDown": 0.2, "jawOpen": 0.035},
-    # AU 1, 4, 15 und 17, der Blick senkt sich etwas.
-    "mimik_trauer": {"browInnerUp": 1.1, "browDown": 0.4, "mouthFrown": 0.7, "mouthShrugLower": 0.3, "eyeBlink": 0.2, "eyeSquint": 0.25, "cheekSquint": 0.15},
+    # AU 1, 4, 15 und 17. Innen hochgezogene und zusammengeschobene Brauen, sonst wirkt das Gesicht nur müde.
+    "mimik_trauer": {"browInnerUp": 1.5, "browDown": 0.75, "mouthFrown": 0.6, "mouthShrugLower": 0.7, "mouthShrugUpper": 0.2, "mouthPucker": 0.1, "mouthRollLower": 0.1, "eyeBlink": 0.28, "eyeSquint": 0.3, "cheekSquint": 0.3},
     # AU 1, 2, 4, 5, 20 und 26
-    "mimik_angst": {"browInnerUp": 1.25, "browOuterUp": 0.5, "browDown": 0.4, "eyeWide": 0.35, "mouthStretch": 0.5, "mouthFrown": 0.12},
-    "offen_angst": {"jawOpen": 0.13, "mouthLowerDown": 0.35},
-    # AU 4, 6, 7, 9 und 17. Der Mund bleibt zu, offen malt ihn das Bildmodell bei Ekel falsch.
-    "mimik_ekel": {"noseSneer": 1.25, "browDown": 0.5, "eyeSquint": 0.65, "cheekSquint": 0.8, "eyeBlink": 0.08, "mouthFrown": 0.55, "mouthShrugLower": 0.5, "mouthClose": 0.14},
+    "mimik_angst": {"browInnerUp": 1.2, "browOuterUp": 0.55, "browDown": 0.45, "eyeWide": 0.6, "mouthStretch": 0.6, "mouthFrown": 0.2},
+    "offen_angst": {"jawOpen": 0.3, "mouthLowerDown": 0.35},
+    # AU 4, 6, 7, 9, 10 und 17. Erst die hochgezogene Oberlippe unterscheidet Ekel von Wut.
+    "mimik_ekel": {"noseSneer": 1.1, "browDown": 0.45, "eyeSquint": 0.75, "cheekSquint": 0.95, "eyeBlink": 0.06, "mouthFrown": 0.5, "mouthShrugLower": 0.25},
+    "offen_ekel": {"mouthUpperUp": 0.3, "jawOpen": 0.07, "mouthLowerDown": 0.25},
     # AU 4, 5, 7 und 24
     "mimik_wut": {"browDown": 1.7, "eyeSquint": 0.75, "eyeWide": 0.1, "noseSneer": 0.5, "mouthPress": 1.0, "mouthFrown": 0.4, "mouthShrugLower": 0.3, "mouthRollLower": 0.08},
 }
@@ -236,12 +237,15 @@ def main(vorbild: Path, ziel: Path) -> None:
         a, b = uebertrage(punkte, unten), uebertrage(punkte * spiegel, unten)
         return {n: (a[n] + b[n] * spiegel) / 2 for n in a}
 
-    normalen = np.zeros_like(kopf)
-    n = np.cross(kopf[kopf_dreiecke[:, 1]] - kopf[kopf_dreiecke[:, 0]], kopf[kopf_dreiecke[:, 2]] - kopf[kopf_dreiecke[:, 0]])
-    for k in range(3):
-        np.add.at(normalen, kopf_dreiecke[:, k], n)
-    # In der Rinne zwischen den Lippen zeigt die Unterlippe nach oben und die Oberlippe nach unten.
-    unten = np.where(np.abs(kopf[:, 1] + 0.355) < 0.01, normalen[:, 1] >= 0, kopf[:, 1] < -0.355)
+    # Zwischen den Lippen liegt das Netz in engen Falten. Zu welcher Lippe ein Punkt gehört, sagt der kürzere Weg über das Netz.
+    kanten = np.concatenate([kopf_dreiecke[:, [0, 1]], kopf_dreiecke[:, [1, 2]], kopf_dreiecke[:, [2, 0]]])
+    kanten = np.unique(np.sort(kanten, axis=1), axis=0)
+    netz = coo_matrix((np.linalg.norm(kopf[kanten[:, 0]] - kopf[kanten[:, 1]], axis=1), kanten.T), shape=(len(kopf),) * 2).tocsr()
+    vorn = (np.abs(kopf[:, 0]) < 0.1) & (kopf[:, 2] > 0)
+    zur_oberlippe, zur_unterlippe = (
+        dijkstra(netz, directed=False, indices=np.flatnonzero(vorn & rand), min_only=True)
+        for rand in (np.abs(kopf[:, 1] + 0.31) < 0.01, np.abs(kopf[:, 1] + 0.4) < 0.01))
+    unten = zur_unterlippe < zur_oberlippe
 
     # Die Zähne behalten ihre Form und sitzen im gleichen Verhältnis hinter den Lippen wie im Vorbild.
     mund = angleichen.AUSSEN

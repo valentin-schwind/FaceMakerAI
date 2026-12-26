@@ -63,9 +63,9 @@ STUFEN = {
     # Neutral steht wie bisher am Ende des Satzes, alles andere gleich hinter der Person.
     "expression": [
         "angry glare, furrowed lowered eyebrows, frown lines, pressed lips",
-        "disgusted by a bad smell, scrunched wrinkled nose, raised upper lip",
-        "scared fearful expression, raised eyebrows, wide eyes, parted lips",
-        "sad expression, raised inner eyebrows, heavy eyelids and downturned mouth",
+        "disgusted by a bad smell, wrinkled nose, raised upper lip baring upper teeth",
+        "terrified fearful expression, raised drawn together eyebrows, wide eyes, open mouth",
+        "deeply sad, about to cry, raised inner eyebrows, teary eyes, trembling chin",
         "", "genuine warm smile showing upper teeth, smiling eyes with crow's feet"],
 }
 STANDARDALTER = 1 / 6
@@ -117,7 +117,9 @@ class Einstellungen:
     text_schnurrbart: float = 0.8
     # So stark hebt sich der Ausdruck im Text je Stufe von einem neutralen Gesicht ab. Wut und Ekel malt das Modell sonst nur
     # als schlechte Laune, bei den anderen wirkt mehr übertrieben.
-    text_ausdruck: tuple[float, ...] = (0.8, 0.85, 0.7, 0.5, 0.35, 0.35)
+    text_ausdruck: tuple[float, ...] = (0.8, 0.85, 0.7, 0.8, 0.35, 0.35)
+    # Höchstens so weit darf der zweite Durchgang je Stufe gehen. Mehr glättet Ekel und Trauer wieder.
+    feinschliff_ausdruck: tuple[float, ...] = (0.35, 0.28, 0.35, 0.25, 0.35, 0.35)
     schnurrbart: float = 0.75  # so deckend liegt er vor dem zweiten Durchgang auf dem Bild
     text_betont: tuple[float, float] = (0.5, 0.6)  # mit etwa 60 und mit 80 Jahren
     falten_tief: float = 2.2  # um so viel kräftiger zeigt das Startbild die Falten mit 80 Jahren
@@ -156,8 +158,6 @@ def schattenzonen(werte: dict[str, float]) -> dict[str, float]:
     for name, (zone, anteil) in SCHATTENFORMEN.items():
         weit = min(1.0, abs(2 * werte.get(name, 0.5) - 1) / 0.75)
         zonen[zone] = max(zonen.get(zone, 0.0), anteil * weit)
-    if geruempft := ekel(werte):  # die Falten der Nase glättet das Modell sonst weg
-        zonen["nasenfalten"] = geruempft
     return zonen
 
 
@@ -327,6 +327,10 @@ class Bildmodell:
         def zwischen(paar: tuple[float, float], anteil: float) -> float:
             return paar[0] + (paar[1] - paar[0]) * anteil
 
+        def je_stufe(stufen: tuple[float, ...]) -> float:
+            """Wert für den Ausdruck, `stufen` nennt ihn an jeder Stufe des Reglers."""
+            return float(np.interp(werte.get("expression", STANDARD["expression"]), np.linspace(0, 1, len(stufen)), stufen))
+
         rendering, umriss = lies(bild, "RGB"), lies(tiefe, "RGB")
         linien = lies(linien, "RGB") if linien is not None else rendering
         maske = np.array(lies(haare, "L")).astype(np.float32) / 255 if haare is not None else None
@@ -388,7 +392,7 @@ class Bildmodell:
             worte, ganzes = (a + e.text_schnurrbart * schnurr * (a - o) for a, o in zip((worte, ganzes), ohne))
         ausdruck = staerke_ausdruck(werte)
         if ausdruck > 0:
-            betonung = float(np.interp(werte["expression"], np.linspace(0, 1, len(e.text_ausdruck)), e.text_ausdruck))
+            betonung = je_stufe(e.text_ausdruck)
             neutral = self._textvektor({**werte, "faceAge": im_text, "expression": STANDARD["expression"]})
             worte, ganzes = (a + betonung * ausdruck * (a - n) for a, n in zip((worte, ganzes), neutral))
         extrem = anteil_extrem(werte)
@@ -466,6 +470,7 @@ class Bildmodell:
         punkte_ki = self._landmarken(ki) if punkte is not None else None
         if punkte_ki is not None:
             ki = angleichen.mund(ki, punkte_ki, punkte)
+            entwurf = ki
             if alt > 0:
                 ki = angleichen.entspanne(ki, punkte_ki, tief)
             ki = angleichen.hautton(ki, punkte_ki, rendering, punkte, haut)
@@ -485,7 +490,7 @@ class Bildmodell:
             # Mit demselben Rauschen wie eben würden aus den Poren regelmäßige Schuppen.
             # Ungewöhnliche Formen zöge es dabei wieder zum üblichen Gesicht zurück, dort gilt die Vorgabe strenger.
             ki = male(
-                ki, zwischen((e.feinschliff, 0.2), extrem), e.schritte_feinschliff, vorgaben(*eigene),
+                ki, zwischen((min(e.feinschliff, je_stufe(e.feinschliff_ausdruck)), 0.2), extrem), e.schritte_feinschliff, vorgaben(*eigene),
                 zwischen((0.5, 1.0), extrem), neu=1)
             punkte_ki = self._landmarken(ki) if punkte is not None else None
             if punkte_ki is not None:
@@ -495,7 +500,11 @@ class Bildmodell:
                 ki = angleichen.hautton(ki, punkte_ki, rendering, punkte, haut)
                 ki = angleichen.brauenfarbe(ki, punkte_ki, rendering, punkte, maske)
                 # Einen Teil der Schatten hat das Modell dabei wieder geglättet.
-                ki = angleichen.relief(ki, punkte_ki, rendering, punkte, {z: (0.45 if z == "nasenfalten" else 0.6) * a for z, a in schattenzonen(werte).items()})
+                ki = angleichen.relief(ki, punkte_ki, rendering, punkte, {z: 0.6 * a for z, a in schattenzonen(werte).items()})
+                if geruempft := ekel(werte):  # die Falten der gerümpften Nase hat der Entwurf, das Schärfen glättet sie weg
+                    punkte_entwurf = self._landmarken(entwurf)
+                    if punkte_entwurf is not None:
+                        ki = angleichen.relief(ki, punkte_ki, entwurf, punkte_entwurf, {"nasenfalten": 0.9 * geruempft})
             if punkte_ki is not None:
                 ki = angleichen.poren(ki, punkte_ki, haut, float(np.interp(werte.get("skinDetails", 0.5), (0, 0.5, 1), (0.35, 1, 2))))
         if flecken is not None:
