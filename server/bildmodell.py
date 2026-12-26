@@ -60,10 +60,10 @@ STUFEN = {
     # Neutral steht wie bisher am Ende des Satzes, alles andere gleich hinter der Person.
     "expression": [
         "furious angry expression, frowning with lowered eyebrows and pressed lips",
-        "disgusted expression, wrinkled nose and raised upper lip",
-        "terrified fearful expression, wide open eyes and raised eyebrows",
+        "extremely disgusted grimace, scrunched up wrinkled nose, sneering raised upper lip, squinting eyes",
+        "terrified fearful expression, wide open eyes, raised eyebrows and parted lips",
         "very sad expression, raised inner eyebrows and downturned mouth, about to cry",
-        "", "happy joyful smile with raised cheeks and smiling eyes"],
+        "", "big happy smile showing upper teeth, raised cheeks and smiling eyes"],
 }
 STANDARDALTER = 1 / 6
 STANDARD = {"faceAge": STANDARDALTER, "eyeColor": 1 / 6, "beardShape": 1.0, "expression": 0.8}  # sonst die Mitte oder bei Merkmalen null
@@ -101,6 +101,7 @@ class Einstellungen:
     staerke_gekaemmt: float = 0.5  # höchstens so viel Freiheit an den Seiten von zurückgekämmtem Haar
     staerke_extrem: float = 0.62  # höchstens so viel Freiheit bei einer Form ganz am Ende der Regler
     staerke_langer_bart: float = 0.58  # ebenso beim längsten Bart, sonst malt das Modell nur einen kurzen
+    staerke_ekel: float = 0.6  # ebenso bei Ekel, sonst bleibt von der gerümpften Nase wenig
     # Danach zeichnet das Modell das Bild von vorn noch einmal leicht nach. Erst dabei entstehen Poren und einzelne Haare,
     # und Sommersprossen, Muttermale und Narbe wachsen in die Haut ein.
     feinschliff: float = 0.35
@@ -112,7 +113,7 @@ class Einstellungen:
     text_lockig: float = 0.7
     text_langer_bart: float = 0.7
     text_schnurrbart: float = 0.8
-    text_ausdruck: float = 0.5  # so stark hebt sich der Ausdruck im Text von einem neutralen Gesicht ab
+    text_ausdruck: float = 0.6  # so stark hebt sich der Ausdruck im Text von einem neutralen Gesicht ab
     schnurrbart: float = 0.75  # so deckend liegt er vor dem zweiten Durchgang auf dem Bild
     text_betont: tuple[float, float] = (0.5, 0.6)  # mit etwa 60 und mit 80 Jahren
     falten_tief: float = 2.2  # um so viel kräftiger zeigt das Startbild die Falten mit 80 Jahren
@@ -139,12 +140,19 @@ def staerke_ausdruck(werte: dict[str, float]) -> float:
     return min(1.0, 5 * abs(werte.get("expression", STANDARD["expression"]) - STANDARD["expression"]))
 
 
+def ekel(werte: dict[str, float]) -> float:
+    """1 genau auf der Stufe Ekel, 0 ab den Nachbarstufen."""
+    return max(0.0, 1 - 5 * abs(werte.get("expression", STANDARD["expression"]) - 0.2))
+
+
 def schattenzonen(werte: dict[str, float]) -> dict[str, float]:
     """Wie stark `angleichen.relief` je Zone gilt: gar nicht in der Mitte der Regler, voll ab drei Vierteln der Strecke."""
     zonen: dict[str, float] = {}
     for name, (zone, anteil) in SCHATTENFORMEN.items():
         weit = min(1.0, abs(2 * werte.get(name, 0.5) - 1) / 0.75)
         zonen[zone] = max(zonen.get(zone, 0.0), anteil * weit)
+    if geruempft := ekel(werte):  # die Falten der Nase glättet das Modell sonst weg
+        zonen["nasenfalten"] = geruempft
     return zonen
 
 
@@ -338,7 +346,7 @@ class Bildmodell:
         punkte = None if seite else self._landmarken(rendering)
         eigene = (tiefe, linien)  # mit dem eigenen Mund, der gilt für den Feinschliff
         if punkte is not None:
-            start, tiefe, linien = angleichen.ueblicher_mund([start, tiefe, linien], punkte)
+            start, tiefe, linien = angleichen.ueblicher_mund([start, tiefe, linien], punkte, max(0.0, 5 * werte.get("expression", 0) - 4))
         alt = max(0.0, (werte.get("faceAge", STANDARDALTER) - STANDARDALTER) / (1 - STANDARDALTER))
         tief = min(1.0, alt / 0.6)
         reif = min(1.0, alt / 0.3)  # mit 45 Jahren beschreibt der Text schon ein deutlich älteres Gesicht
@@ -403,6 +411,7 @@ class Bildmodell:
         staerke = float(np.interp(alt, (0, 0.6, 1), e.staerke_seite if seite else e.staerke))
         staerke = min(staerke, zwischen((staerke, e.staerke_extrem), extrem))
         staerke = min(staerke, zwischen((staerke, e.staerke_langer_bart), max(lang, 0.7 * schnurr)))
+        staerke = min(staerke, zwischen((staerke, e.staerke_ekel), ekel(werte)))
         if seite and gekaemmt is not None:  # sonst wird aus zurückgekämmtem Haar eine Glatze
             staerke = min(staerke, e.staerke_gekaemmt)
         ki = male(start, staerke, e.schritte_seite if seite else e.schritte, vorgaben(tiefe, linien))
@@ -451,7 +460,7 @@ class Bildmodell:
                 ki = angleichen.hautton(ki, punkte_ki, rendering, punkte, haut)
                 ki = angleichen.brauenfarbe(ki, punkte_ki, rendering, punkte, maske)
                 # Einen Teil der Schatten hat das Modell dabei wieder geglättet.
-                ki = angleichen.relief(ki, punkte_ki, rendering, punkte, {z: 0.6 * a for z, a in schattenzonen(werte).items()})
+                ki = angleichen.relief(ki, punkte_ki, rendering, punkte, {z: (0.8 if z == "nasenfalten" else 0.6) * a for z, a in schattenzonen(werte).items()})
             if punkte_ki is not None:
                 ki = angleichen.poren(ki, punkte_ki, haut, float(np.interp(werte.get("skinDetails", 0.5), (0, 0.5, 1), (0.35, 1, 2))))
         if flecken is not None:

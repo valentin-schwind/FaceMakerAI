@@ -20,6 +20,10 @@ attribute vec3 kiNormale1;
 #ifndef HAAR
 attribute vec2 hals;
 #endif
+#ifdef HAUT
+attribute float mund;
+varying vec3 vMund; // Ort in der Breite und Höhe und wie tief die Stelle im Mund liegt
+#endif
 uniform mat4 kiMatrix;
 uniform vec3 kiOrt;
 uniform mat4 kiSeiteMatrix[2];
@@ -64,6 +68,9 @@ void main() {
     #endif
   #else
     vHals = hals;
+  #endif
+  #ifdef HAUT
+    vMund = vec3(position.xy, mund);
   #endif
 }`;
 
@@ -372,6 +379,33 @@ vec3 relief(vec3 n) {
 #endif
 
 #ifdef HAUT
+varying vec3 vMund;
+uniform float mundOffen;
+uniform float kiMund; // so weit war er im KI-Bild offen
+uniform float lippenhoehe;
+uniform float ekel;
+
+/** Gerümpfte Nase: schräge Falten an ihrem Rücken und eine von den Flügeln zum Mund. So fein ist das Netz nicht. */
+float nasenfalten() {
+  float x = abs(vMund.x), y = vMund.y;
+  float seite = exp(-pow((x - 0.05) / 0.035, 2.0) - pow((y + 0.01) / 0.05, 2.0));
+  float mitte = exp(-pow(x / 0.05, 2.0) - pow((y - 0.045) / 0.025, 2.0));
+  float schraeg = pow(0.5 + 0.5 * sin(170.0 * (y - 0.75 * x)), 2.0);
+  float quer = pow(0.5 + 0.5 * sin(210.0 * y), 2.0);
+  float t = clamp((-0.13 - y) / 0.17, 0.0, 1.0);
+  float furche = exp(-pow((x - mix(0.115, 0.185, t * t)) / 0.009, 2.0)) * smoothstep(0.0, 0.2, t) * smoothstep(1.0, 0.6, t);
+  return ekel * (0.5 * seite * schraeg + 0.4 * mitte * quer + 0.45 * furche);
+}
+
+/** Mundhöhle und obere Zähne. Das alte Modell hat beides nicht, das Bildmodell malt daraus echte Zähne. */
+vec3 mundhoehle() {
+  float seitlich = vMund.x * vMund.x;
+  float rand = lippenhoehe - 0.026 + 1.1 * seitlich; // untere Kante der Zähne, sie folgt dem Lächeln
+  float zahn = smoothstep(-0.002, 0.002, vMund.y - rand) * (1.0 - smoothstep(0.004, 0.011, seitlich));
+  float luecke = 1.0 - 0.12 * smoothstep(0.9, 1.0, abs(cos(vMund.x * 105.0)));
+  return mix(vec3(0.03, 0.008, 0.006), vec3(0.47, 0.42, 0.36) * luecke, zahn);
+}
+
 const vec3 WEICH = vec3(0.75, 0.375, 0.1875);
 const float RAUHEIT = 0.185;
 const float FARBE = 0.6275;
@@ -433,6 +467,9 @@ void main() {
     farbe = (farbe * (0.75 * matt + 2.0 * UMGEBUNG) + (0.22 * farbe + 0.012) * streif) * vHaar.w * vHaar.w * 1.35;
   #elif defined(HAUT)
     farbe = farbe * (matt + UMGEBUNG * FARBE) + spitze * textur.r;
+    if (ekel > 0.0) farbe *= 1.0 - nasenfalten() * vec3(0.85, 1.0, 1.05);
+    float innen = smoothstep(0.2, 0.5, vMund.z) * min(1.0, 8.0 * mundOffen);
+    if (innen > 0.0) farbe = mix(farbe, mundhoehle(), innen);
   #elif defined(METALL)
     farbe *= matt + UMGEBUNG + spitze;
   #else
@@ -476,6 +513,9 @@ void main() {
         // Die Kantenglättung kennt nur wenige Stufen, ein feines Muster (interleaved gradient noise) verdeckt sie.
         if (deckung < 1.0) deckung += 0.25 * (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5);
         bild.a = mix(1.0, clamp(deckung, 0.0, 1.0), weich * kiAnteil);
+      #endif
+      #ifdef HAUT // geht der Mund erst nach dem KI-Bild auf, klebten sonst dessen Lippen in der Öffnung
+        ki.rgb = mix(ki.rgb, modell, innen * smoothstep(0.05, 0.3, mundOffen - kiMund));
       #endif
       bild.rgb = mix(bild.rgb, ki.rgb, kiAnteil);
     #endif

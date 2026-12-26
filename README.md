@@ -1,6 +1,6 @@
 # FaceMakerAI
 
-Nachfolger von [FaceMaker](https://github.com/valentin-schwind/facemaker): Gesichter mit 57 Reglern gestalten,
+Nachfolger von [FaceMaker](https://github.com/valentin-schwind/facemaker): Gesichter mit 58 Reglern gestalten,
 als 3D-Modell und als realistisches KI-Gesicht zu denselben Werten.
 
 - **3D-Modell:** läuft komplett im Browser und reagiert sofort. Form und Aussehen entsprechen dem alten FaceMaker.
@@ -131,10 +131,23 @@ alten Modelle.
 Es sind Mittelwerte, innerhalb jeder Gruppe unterscheiden sich Gesichter stark. Dazu kommen die Vorstellungen, die das
 Bildmodell selbst mitbringt. Vor einer Studie sollten die Regler deshalb an echten Gesichtern geprüft werden.
 
+### Ausdruck
+
+Ein Regler führt durch die fünf Basisemotionen: Wut, Ekel, Angst, Trauer, neutral, Freude. Trauer und Freude liegen neben
+neutral, dazwischen gibt es also jedes leichte Lächeln und jeden etwas traurigen Blick. Wut, Ekel und Angst erreicht man nur
+über die Nachbarstufen, zwei Emotionen zugleich lassen sich nicht frei mischen.
+
+Das alte Modell hat dafür keine Formen. Die Muskelbewegungen (`MIMIK` in `web/src/modelle.ts`) sind nach den „Action Units“ von
+Ekman und Friesen geschätzt, nicht an echten Gesichtern gemessen. Der Mund ließ sich nicht öffnen, jetzt gehen die Lippen
+auseinander, und der Shader malt Mundhöhle und obere Zähne. In der GLB-Datei fehlen sie, dort hat die Mundhöhle die Farbe der
+Lippen. Das Bildmodell übernimmt den Ausdruck aus Form und Text. Die Falten der gerümpften Nase glättet es weg, der Server
+überträgt sie deshalb vom Rendering (`nasenfalten` in `server/angleichen.py`). Vor einer Studie sollten Betrachter prüfen, ob sie
+die Emotionen richtig erkennen.
+
 ### Unterschiede zum alten FaceMaker
 
 - Das Fenster „Haare“ mit Haarlänge, Wellen, Krause, Strähnen, Volumen, Pony und Scheitel ist neu. Links und Dateien von früher gelten weiter, das Haar ist dort zurückgekämmt.
-- Neu sind auch die Fenster „Alter und Haut“, „Bart“ und „Herkunft“ sowie die Regler „Graue Haare“ und „Brauenlänge“. Das Alter beginnt bei 20 Jahren,
+- Neu sind auch die Fenster „Alter und Haut“, „Bart“ und „Herkunft“ sowie die Regler „Graue Haare“, „Brauenlänge“ und „Ausdruck“. Das Alter beginnt bei 20 Jahren,
   30 Jahre entspricht dem bisherigen Gesicht. Gruppen lassen sich am Titel auf- und zuklappen.
 - Die Schattierung folgt der Verformung. Früher blieb sie bei jeder Form die des Durchschnittsgesichts.
 - Haarfarben gehen ohne durchscheinende Haut ineinander über.

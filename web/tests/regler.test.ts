@@ -187,6 +187,24 @@ describe("Netz", () => {
     expect(winkel(0.6)).toBeLessThan(-0.02);
   });
 
+  it("öffnet den Mund, ohne das geschlossene Gesicht zu verändern", () => {
+    netze.face.verforme(new Map());
+    const zu = position();
+    netze.face.verforme(new Map([["mund_offen", 1]]));
+    const auf = position();
+    const mitte = (von: number, bis: number) => {
+      const wege = [];
+      for (let i = 0; i < zu.length; i += 3) {
+        if (Math.abs(zu[i]) < 0.02 && zu[i + 2] > 0.17 && zu[i + 1] > von && zu[i + 1] < bis) wege.push(auf[i + 1] - zu[i + 1]);
+      }
+      return wege.reduce((a, b) => a + b) / wege.length;
+    };
+    expect(mitte(-0.35, -0.32)).toBeGreaterThan(0.005);
+    expect(mitte(-0.4, -0.36)).toBeLessThan(-0.02);
+    // Hinter den Lippen schließen neue Dreiecke das Loch im alten Modell.
+    expect(netze.face.geometrie.getIndex()!.count).toBeGreaterThan(angaben.face.indizes);
+  });
+
   it("hat nach jeder Verformung gültige Normalen", () => {
     for (const teil of KOERPER) {
       netze[teil].verforme(gewichte(zufallswerte()));

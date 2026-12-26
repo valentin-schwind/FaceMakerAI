@@ -68,11 +68,12 @@ const MIMIK: Record<string, Beule[]> = {
     [[0, -0.4, 0.17], [0.13, 0.05], [0, -0.012, 0]],
   ],
   mimik_ekel: [
-    [[0.09, -0.17, 0.15], [0.045, 0.05], [0.008, 0.034, 0.006]], // AU 9: Nase rümpfen
-    [[0.07, -0.3, 0.18], [0.07, 0.035], [0.004, 0.03, 0.008]], // AU 10: Oberlippe hoch
-    [[0.16, -0.2, 0.12], 0.06, [0, 0.026, 0.016]],
-    [[0.07, 0.13, 0.16], [0.08, 0.05], [-0.01, -0.03, 0.006]], // AU 4: Brauen herunter
-    [[0.15, -0.36, 0.09], 0.05, [0, -0.018, 0]],
+    [[0.09, -0.17, 0.15], [0.05, 0.055], [0.014, 0.055, 0.012]], // AU 9: Nase rümpfen
+    [[0.05, 0.02, 0.14], [0.035, 0.05], [0, 0.012, 0.014]], // dabei wulstet sich die Haut am Nasenrücken
+    [[0.08, -0.325, 0.17], [0.06, 0.03], [0.004, 0.034, 0.008]], // AU 10: Oberlippe hoch
+    [[0.17, -0.2, 0.12], 0.06, [0, 0.034, 0.026]],
+    [[0.07, 0.13, 0.16], [0.09, 0.05], [-0.012, -0.036, 0.01]], // AU 4: Brauen herunter
+    [[0.15, -0.36, 0.09], 0.045, [0.004, -0.026, 0]],
   ],
   mimik_wut: [
     [[0.06, 0.13, 0.16], [0.07, 0.05], [-0.018, -0.042, 0.012]], // AU 4: innere Brauen herunter und zusammen
@@ -83,6 +84,9 @@ const MIMIK: Record<string, Beule[]> = {
     [[0, -0.4, 0.18], [0.12, 0.025], [0, 0.014, -0.01]],
   ],
 };
+
+/** Zwischen den Lippen: Höhe der Linie, halbe Breite der Öffnung, Weg der Ober- und der Unterlippe und Tiefe der Mundhöhle. */
+const SPALT = { hoehe: -0.355, breite: 0.13, oben: 0.012, unten: 0.034, tief: 0.09 };
 
 /** Weicher Übergang von 0 bei `von` auf 1 bei `bis`. */
 function weich(von: number, bis: number, x: number): number {
@@ -104,17 +108,20 @@ export class Netz {
   private readonly glatt: Float32Array;
   private readonly punkte: Float32Array;
   private readonly morphs = new Map<string, Morph>();
+  /** Die Mitte der Oberlippe, dort wo sie auf der Unterlippe liegt. */
+  private readonly lippe: number;
 
   constructor(readonly teil: Koerperteil, a: TeilAngabe, daten: ArrayBuffer) {
     this.basis = new Float32Array(daten, a.position, a.punkte * 3);
     this.eckpunkt = new Uint16Array(daten, a.eckpunkt, a.ecken);
     this.grundnormalen = new Float32Array(daten, a.normale, a.ecken * 3);
-    const index = new Uint16Array(daten, a.index, a.indizes);
+    let index = new Uint16Array(daten, a.index, a.indizes);
     this.dreiecke = Uint32Array.from(index, (e) => this.eckpunkt[e]);
     this.punkte = this.basis.slice();
     this.glatt = new Float32Array(a.punkte * 3);
     this.glattGrund = new Float32Array(a.punkte * 3);
     this.glatteNormalen(this.basis, this.glattGrund);
+    if (teil === "face") index = Uint16Array.from([...index, ...this.mundgrund(index)]);
     for (const m of a.morphs) {
       this.morphs.set(m.name, {
         punkte: new Uint16Array(daten, m.punkte, m.anzahl),
@@ -127,6 +134,8 @@ export class Netz {
       // Für das Erschlaffen im Alter haben die alten Modelle auch keines.
       this.morphs.set("gesicht_alt", this.beulen(ERSCHLAFFT));
     }
+    this.lippe = teil === "face" ? this.naechster(0, -0.356, 0.166) : 0;
+    if (teil === "face") this.morphs.set("mund_offen", this.oeffnung());
     // Die Wimpern sitzen am Lidrand und müssen dieselben Wege gehen.
     if (teil === "face" || teil === "lashes") for (const [name, liste] of Object.entries(MIMIK)) this.morphs.set(name, this.beulen(liste));
 
@@ -140,6 +149,7 @@ export class Netz {
       g.setAttribute(n, new BufferAttribute(new Float32Array(a.ecken * 3), 3));
     }
     g.setAttribute("hals", new BufferAttribute(Float32Array.from([...this.eckpunkt].flatMap((e) => this.hals(e))), 2));
+    g.setAttribute("mund", new BufferAttribute(Float32Array.from(this.eckpunkt, (e) => this.mundhoehle(e)), 1));
     // Feste Hülle: Die Verformungen bleiben klein, neu berechnen lohnt sich nicht.
     g.boundingSphere = new Sphere(new Vector3(0, -0.4, 0), 4);
     this.verforme(new Map());
@@ -182,6 +192,70 @@ export class Netz {
           deltas[3 * i + k] += Math.round(32767 * (weg[k] / BEULE) * Math.exp(-d) * (k ? 1 : Math.sign(x) * weich(0, 0.05, Math.abs(x))));
         }
       }
+    }
+    return { punkte, deltas, skala: BEULE / 32767 };
+  }
+
+  /**
+   * Hinter den Lippen ist das alte Modell offen, bei offenem Mund sähe man hindurch. Diese Dreiecke verbinden dort die
+   * Ränder von Ober- und Unterlippe. Sie zeigen nach beiden Seiten, so ändern sie die Schattierung der Lippen nicht.
+   */
+  private mundgrund(index: Uint16Array): number[] {
+    const kanten = new Map<string, [number, number]>();
+    for (let i = 0; i < index.length; i += 3) for (let k = 0; k < 3; k++) {
+      const [a, b] = [index[i + k], index[i + ((k + 1) % 3)]];
+      const [p, q] = [this.eckpunkt[a], this.eckpunkt[b]].sort((x, y) => x - y);
+      if (this.mundhoehle(p) < 0.5 || this.mundhoehle(q) < 0.5) continue;
+      if (!kanten.delete(`${p} ${q}`)) kanten.set(`${p} ${q}`, [a, b]); // übrig bleiben Kanten mit nur einem Dreieck
+    }
+    const rand = [...new Map([...kanten.values()].flat().map((e) => [this.eckpunkt[e], e])).values()];
+    const x = (e: number) => this.basis[3 * this.eckpunkt[e]];
+    const [oben, unten] = [true, false].map((o) => rand.filter((e) => this.glattGrund[3 * this.eckpunkt[e] + 1] < 0 === o).sort((a, b) => x(a) - x(b)));
+    const dreiecke: number[] = [];
+    for (let i = 0, k = 0; i < oben.length - 1 || k < unten.length - 1;) {
+      const weiterOben = k >= unten.length - 1 || (i < oben.length - 1 && x(oben[i + 1]) < x(unten[k + 1]));
+      const [a, b, c] = [oben[i], unten[k], weiterOben ? oben[++i] : unten[++k]];
+      dreiecke.push(a, b, c, a, c, b);
+    }
+    return dreiecke;
+  }
+
+  /** 1 an den Punkten der Rinne zwischen den Lippen, 0 auf ihnen und überall sonst. */
+  private mundhoehle(punkt: number): number {
+    if (this.teil !== "face") return 0;
+    const [x, y, z] = this.basis.subarray(3 * punkt, 3 * punkt + 3);
+    if (z < 0 || Math.abs(x) > SPALT.breite || Math.abs(y - SPALT.hoehe) > 0.025) return 0;
+    return weich(0, 0.03, 0.165 - 3.7 * x * x - z); // hinter der Stelle, an der die Lippen aufeinander liegen
+  }
+
+  private naechster(...ort: number[]): number {
+    let [bester, weg] = [0, Infinity];
+    for (let i = 0; i < this.basis.length; i += 3) {
+      const d = Math.hypot(...ort.map((o, k) => this.basis[i + k] - o));
+      if (d < weg) [bester, weg] = [i / 3, d];
+    }
+    return bester;
+  }
+
+  /** Höhe der Oberlippe über dem Mund, so wie das Netz jetzt verformt ist. */
+  get lippenhoehe(): number {
+    return this.punkte[3 * this.lippe + 1];
+  }
+
+  /** Die Lippen der alten Modelle sind geschlossen, zwischen ihnen liegt nur eine flache Rinne. Hier gehen sie auseinander. */
+  private oeffnung(): Morph {
+    const punkte = Uint16Array.from({ length: this.basis.length / 3 }, (_, i) => i);
+    const deltas = new Int16Array(this.basis.length);
+    for (const i of punkte) {
+      const [x, y, z] = this.basis.subarray(3 * i, 3 * i + 3);
+      const weit = Math.sqrt(Math.max(0, 1 - (x / SPALT.breite) ** 2)) * weich(-0.1, 0.05, z);
+      const ab = y - SPALT.hoehe;
+      // Die Lippen liegen etwas übereinander. In der Rinne zeigt die Unterlippe nach oben und die Oberlippe nach unten.
+      const oben = Math.abs(ab) < 0.01 ? this.glattGrund[3 * i + 1] < 0 : ab > 0;
+      const weg = oben ? SPALT.oben * Math.exp(-((ab / 0.06) ** 2)) : -SPALT.unten * Math.exp(-((ab / 0.2) ** 2));
+      deltas[3 * i + 1] = Math.round((32767 / BEULE) * weit * weg);
+      // Der Grund der Rinne liegt hinter den Lippen und rückt nach hinten, so wird daraus eine dunkle Mundhöhle.
+      deltas[3 * i + 2] = Math.round((-32767 / BEULE) * SPALT.tief * weit * weich(0.6, 1, this.mundhoehle(i)));
     }
     return { punkte, deltas, skala: BEULE / 32767 };
   }
