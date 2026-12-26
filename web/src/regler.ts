@@ -1,5 +1,5 @@
 /**
- * Alle Regler als Daten: die 37 des alten FaceMaker und dahinter die neuen für die Frisur.
+ * Alle Regler als Daten: die 37 des alten FaceMaker und dahinter die neuen für Frisur, Alter, Haut, Bart und Herkunft.
  *
  * Namen, Reihenfolge der Enden und Wertebereich (0 bis 1) sind dieselben wie im alten FaceMaker,
  * damit gespeicherte Gesichter aus dem alten Datensatz weiter passen.
@@ -8,7 +8,8 @@
 export type Sprache = "de" | "en";
 export type Text = Record<Sprache, string>;
 
-export type Gruppe = "general" | "eyes" | "eyebrows" | "nose" | "mouth" | "jaw" | "outerface" | "makeUp" | "hair";
+export type Gruppe = "general" | "eyes" | "eyebrows" | "nose" | "mouth" | "jaw" | "outerface" | "makeUp" | "hair"
+  | "skin" | "beard" | "origin";
 
 /** Blick der Kamera, während ein Regler benutzt wird (aus dem alten FaceMaker übernommen). */
 export interface Blick {
@@ -70,6 +71,9 @@ export const GRUPPEN: { id: Gruppe; titel: Text }[] = [
   { id: "outerface", titel: t("Äußere Gesichtsteile", "Outer Face Parts") },
   { id: "makeUp", titel: t("Make-Up", "Make-Up") },
   { id: "hair", titel: t("Haare", "Hair") },
+  { id: "skin", titel: t("Alter und Haut", "Age and Skin") },
+  { id: "beard", titel: t("Bart", "Beard") },
+  { id: "origin", titel: t("Herkunft", "Origin") },
 ];
 
 const HAARE = [
@@ -99,6 +103,11 @@ function besonders(
 const AUGEN = blick(1.57, 0, 7, -5);
 const MUND = blick(1.57, 0, 7, -30);
 const BRAUEN = blick(1.57, 0, 7.5, 10);
+const BART = blick(1.57, 0, 8.5, -30);
+/** 30 Jahre auf der Skala von 20 bis 80. */
+export const STANDARDALTER = 1 / 6;
+/** Etwas rechts der Mitte, so lag der Scheitel vor dem Regler. */
+const SCHEITELSTANDARD = 0.7;
 const OHNE_STARK = [t("ohne", "none"), t("stark", "strong")];
 
 export const REGLER: Regler[] = [
@@ -207,10 +216,43 @@ export const REGLER: Regler[] = [
     [t("fein", "fine"), t("dick", "thick")], 0.2, blick(1.57, 0, 9.25, -8)),
   besonders("hair", "hairVolume", t("Volumen", "Volume"),
     [t("flach", "flat"), t("viel", "full")], 0.5, blick(1.57, 0, 9.25, -8)),
+
+  // Nur Erwachsene. 30 Jahre entspricht dem Gesicht des alten FaceMaker.
+  besonders("skin", "faceAge", t("Alter", "Age"),
+    [20, 30, 40, 50, 60, 70, 80].map((jahre) => t(`${jahre} Jahre`, `${jahre} years`)), STANDARDALTER, blick(1.57, 0, 8, 0)),
+  besonders("skin", "skinFreckles", t("Sommersprossen", "Freckles"),
+    [t("ohne", "none"), t("viele", "many")], 0, blick(1.57, 0, 7, -10)),
+  besonders("skin", "skinMoles", t("Muttermale", "Moles"),
+    [t("ohne", "none"), t("viele", "many")], 0, blick(1.57, 0, 7, -10)),
+  besonders("skin", "skinScar", t("Narbe", "Scar"), OHNE_STARK, 0, blick(1.3, 0, 7, -10)),
+  besonders("skin", "faceAsymmetry", t("Asymmetrie", "Asymmetry"),
+    [t("ohne", "none"), t("stark", "strong")], 0, blick(1.57, 0, 8, 0)),
+  besonders("hair", "hairGrey", t("Graue Haare", "Grey Hair"),
+    [t("ohne", "none"), t("grau", "grey")], 0, blick(1.57, 0, 9.25, 0)),
+  besonders("beard", "beardLength", t("Bartlänge", "Beard Length"), [
+    t("ohne", "none"), t("Stoppeln", "stubble"), t("kurz", "short"), t("voll", "full"), t("lang", "long"),
+  ], 0, BART),
+  besonders("beard", "beardDensity", t("Bartdichte", "Beard Density"),
+    [t("licht", "sparse"), t("dicht", "dense")], 0.7, BART),
+  besonders("beard", "beardShape", t("Bartform", "Beard Shape"),
+    [t("Schnurrbart", "moustache"), t("Kinnbart", "goatee"), t("Vollbart", "full beard")], 1, BART),
+  // Gesichtszüge ohne Hautfarbe, die hat ihren eigenen Regler. Null ist das europäische Gesicht des alten FaceMaker.
+  besonders("origin", "originAfrican", t("Afrikanisch", "African"), OHNE_STARK, 0, blick(1.57, 0, 8, 0)),
+  besonders("origin", "originEastAsian", t("Ostasiatisch", "East Asian"), OHNE_STARK, 0, blick(1.57, 0, 8, 0)),
+  besonders("origin", "originSouthAsian", t("Südasiatisch", "South Asian"), OHNE_STARK, 0, blick(1.57, 0, 8, 0)),
+
+  besonders("hair", "hairCoils", t("Krause", "Coils"), OHNE_STARK, 0, blick(1.57, 0, 9.25, -8)),
+  besonders("hair", "hairBangs", t("Pony", "Bangs"),
+    [t("ohne", "none"), t("halb", "half"), t("lang", "long")], 0, blick(1.57, 0, 8, 10)),
+  // Links und rechts im Bild, nicht von der Person aus.
+  besonders("hair", "hairParting", t("Scheitel", "Parting"),
+    [t("links", "left"), t("Mitte", "middle"), t("rechts", "right")], SCHEITELSTANDARD, blick(1.57, 0.3, 9.25, 10)),
+  besonders("eyebrows", "eyebrowsLength", t("Brauenlänge", "Eyebrows Length"),
+    [t("kurz", "short"), t("lang", "long")], 0.5, BRAUEN),
 ];
 
-/** So viele Regler hatten frühere Links: vor der Frisur, dann mit Länge und Wellen. */
-const ALTE_REGLER = [37, 39];
+/** So viele Regler hatten frühere Links: vor der Frisur, mit Länge und Wellen, mit der ganzen Frisur, mit Alter bis Herkunft. */
+const ALTE_REGLER = [37, 39, 41, 53];
 
 export const REGLER_NACH_NAME = new Map(REGLER.map((r) => [r.name, r]));
 
@@ -242,11 +284,29 @@ export function zufallswerte(zufall: () => number = Math.random): Werte {
   werte.eyeColor = zufall();
   werte.hairLength = zufall() < 0.6 * werte.faceGender ? 0.3 * zufall() : 0.2 + 0.8 * zufall();
   werte.hairWaves = zufall();
+  if (zufall() < 0.15) werte.hairCoils = zufall() ** 0.5;
+  if (zufall() < 0.25) werte.hairBangs = zufall() ** 0.5;
+  werte.hairParting = zufall();
+  werte.eyebrowsLength = mitte();
   werte.hairStrands = 0.6 * zufall();
   werte.hairVolume = mitte();
   werte.eyebrowsColor = Math.min(1, Math.max(0, werte.hairColor + 0.2 * (zufall() - 0.6)));
   werte.eyebrowsLine = mitte();
   if (werte.faceGender < 0.45) for (const n of ["lipStick", "rouge", "eyeShadow"]) werte[n] = 0.6 * zufall() * zufall();
+  werte.faceAge = zufall() ** 1.5;
+  const alt = Math.max(0, werte.faceAge - STANDARDALTER);
+  werte.hairGrey = Math.min(1, 1.6 * alt * zufall());
+  werte.faceAsymmetry = 0.4 * zufall();
+  if (zufall() < 0.25) werte.skinFreckles = zufall();
+  if (zufall() < 0.3) werte.skinMoles = 0.7 * zufall();
+  if (zufall() < 0.05) werte.skinScar = zufall();
+  if (werte.faceGender > 0.65 && zufall() < 0.5) {
+    werte.beardLength = 0.1 + 0.75 * zufall();
+    werte.beardDensity = 0.4 + 0.6 * zufall();
+    werte.beardShape = zufall() < 0.6 ? 1 : zufall();
+  }
+  const herkunft = ["originAfrican", "originEastAsian", "originSouthAsian"][Math.floor(4 * zufall())];
+  if (herkunft) werte[herkunft] = 0.4 + 0.6 * zufall();
   for (const n of Object.keys(werte)) werte[n] = Math.round(werte[n] * 100) / 100;
   return werte;
 }

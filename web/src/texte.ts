@@ -51,8 +51,8 @@ const TEXTE = {
     en: "Move the sliders on the left and right until the face matches what you have in mind. The round button next to each slider resets it, the question mark explains the group.",
   },
   anleitung2: {
-    de: "Ziehe im Bild, um den Kopf zu drehen, und zoome mit dem Mausrad. Ein Klick auf eine Stelle im Gesicht zeigt die passenden Regler. Die Gruppen lassen sich an ihrem Titel verschieben.",
-    en: "Drag in the picture to rotate the head and scroll to zoom. Click a spot on the face to find its sliders. Groups can be moved by their title.",
+    de: "Ziehe im Bild, um den Kopf zu drehen, und zoome mit dem Mausrad. Ein Klick auf eine Stelle im Gesicht zeigt die passenden Regler. Ein Klick auf den Titel einer Gruppe klappt sie auf oder zu, ziehen verschiebt sie.",
+    en: "Drag in the picture to rotate the head and scroll to zoom. Click a spot on the face to find its sliders. Click a group's title to open or close it, drag it to move the group.",
   },
   anleitung3: {
     de: "In der Mitte liegt das KI-Gesicht wie eine Haut auf dem 3D-Modell. Während du etwas änderst, geht es mit, danach ersetzt es ein neu berechnetes. Unten schaltest du zwischen KI-Gesicht und 3D-Modell um.",

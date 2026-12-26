@@ -4,15 +4,15 @@ import { ohneMakeup } from "./gesicht";
 import { HILFE, reglerTitel } from "./hilfe";
 import { KiGesicht, type Stand, type Status, type Zustand } from "./ki";
 import { alsLink, ausLink, pruefeWerte, REGLER_NACH_NAME, standardwerte, zufallswerte, type Blick, type Gruppe, type Werte } from "./regler";
-import { begrenze, FRONTAL, Gesichtsszene, GRENZE, type Licht } from "./szene";
+import { ausschnitt, begrenze, FRONTAL, Gesichtsszene, GRENZE, SEITEN, type Licht } from "./szene";
 import { aktuelleSprache, istSchluessel, setzeSprache, text, type Schluessel } from "./texte";
 import { Verlauf } from "./verlauf";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const HINTERGRUND = 0x9a9a9a;
+const HINTERGRUND = 0x383838;
 
 let werte: Werte = ausLink(location.hash.slice(1)) ?? standardwerte();
-let seed = 7;
+let seed = 42;
 /** Welches Gesicht in der Mitte steht, solange nichts bewegt wird. */
 let zeigtKi = true;
 /** Blick, den die Person selbst eingestellt hat. Dorthin kehrt die Kamera nach jedem Regler zurück. */
@@ -124,21 +124,41 @@ async function starte(): Promise<void> {
   }
 
   let kiNummer = 0;
+  const kiSeiten: (ImageBitmap | undefined)[] = [];
   /** Das ganze KI-Porträt mit Hintergrund, zum Sichern. Auf dem 3D-Modell liegt eine freigestellte Kopie. */
   const kiFlaeche = document.createElement("canvas").getContext("2d")!;
-  const kiAuflage = document.createElement("canvas").getContext("2d")!;
-  const schminke = (w: Werte) => ({ eyeColor: w.eyeColor, eyeShadow: w.eyeShadow, lipStick: w.lipStick, rouge: w.rouge });
+  const schminke = (w: Werte) => ({
+    eyeColor: w.eyeColor, eyeShadow: w.eyeShadow, lipStick: w.lipStick, rouge: w.rouge,
+  });
   let geschminkt = "";
+  /** Das KI-Bild mit den jetzigen Farben von Augen und Make-up. */
+  const geschminktes = (bild: ImageBitmap, form: Werte, blick: Blick) => {
+    const f = document.createElement("canvas").getContext("2d")!;
+    [f.canvas.width, f.canvas.height] = [bild.width, bild.height];
+    f.drawImage(bild, 0, 0);
+    szene.faerbe(f, form, werte, blick);
+    return f;
+  };
+  const zeichneSeite = (seite: number) => {
+    const bild = kiSeiten[seite];
+    if (!bild || !kiBild) return;
+    const form = kiBild.stand.werte;
+    const f = geschminktes(bild, form, ausschnitt(form, SEITEN[seite]));
+    szene.blendeRandAus(f, form);
+    szene.projiziereSeite(seite, f.canvas, { ...form, ...schminke(werte) });
+  };
   const zeichneKi = () => {
     if (!kiBild) return;
     const { bild, stand } = kiBild;
-    for (const { canvas } of [kiFlaeche, kiAuflage]) [canvas.width, canvas.height] = [bild.width, bild.height];
-    kiFlaeche.drawImage(bild, 0, 0);
-    szene.faerbe(kiFlaeche, stand.werte, werte, FRONTAL);
-    kiAuflage.drawImage(kiFlaeche.canvas, 0, 0);
-    szene.zeichneWimpern(kiFlaeche, stand.werte, FRONTAL);
-    szene.stelleFrei(kiAuflage, stand.werte, FRONTAL);
-    szene.projiziere(kiAuflage.canvas, { ...stand.werte, ...schminke(werte) });
+    const f = geschminktes(bild, stand.werte, ausschnitt(stand.werte));
+    const { canvas } = kiFlaeche;
+    [canvas.width, canvas.height] = [bild.width, bild.height];
+    kiFlaeche.fillStyle = `#${HINTERGRUND.toString(16)}`;
+    kiFlaeche.fillRect(0, 0, bild.width, bild.height);
+    kiFlaeche.drawImage(f.canvas, 0, 0);
+    szene.blendeRandAus(f, stand.werte);
+    szene.projiziere(f.canvas, { ...stand.werte, ...schminke(werte) });
+    SEITEN.forEach((_, seite) => zeichneSeite(seite));
     szene.zeigeProjektion(zeigtKi);
     geschminkt = JSON.stringify(schminke(werte));
   };
@@ -147,7 +167,7 @@ async function starte(): Promise<void> {
   const ki = new KiGesicht({
     schluessel: () => `${alsLink(ohneMakeup(werte))} ${seed}`,
     vorlage: () => ({
-      auftrag: { ...szene.vorlage(512, werte, FRONTAL, HINTERGRUND), werte, seed },
+      auftrag: { ...szene.vorlage(896, werte, ausschnitt(werte), HINTERGRUND), werte, seed },
       stand: { werte },
     }),
     zeige: async (blob, stand) => {
@@ -156,13 +176,40 @@ async function starte(): Promise<void> {
       if (nummer !== kiNummer) return; // inzwischen kam ein neueres
       kiBild?.bild.close();
       kiBild = { bild, stand };
+      for (const seite of kiSeiten.splice(0)) seite?.close();
       zeichneKi();
+    },
+    // Zuerst die Seite, zu der die Kamera schon schaut.
+    seiten: () => (eigenerBlick.drehung < 0 ? [0, 1] : [1, 0]),
+    vorlageSeite: (seite, stand) => ({
+      ...szene.vorlageSeite(896, stand.werte as Werte, seite, HINTERGRUND), werte: stand.werte, seed, seite: true,
+    }),
+    zeigeSeite: async (seite, blob) => {
+      const nummer = kiNummer;
+      const bild = await createImageBitmap(blob);
+      if (nummer !== kiNummer) return bild.close();
+      kiSeiten[seite]?.close();
+      kiSeiten[seite] = bild;
+      zeichneSeite(seite);
     },
     melde: (zustand, status) => {
       kiZustand = [zustand, status];
       zeigeKiZustand();
     },
   });
+
+  /** Ein großer Afro braucht mehr Platz. Wer selbst gezoomt hat, behält den eigenen Ausschnitt. */
+  let rahmen: Blick = FRONTAL;
+  const rahme = () => {
+    const neu = ausschnitt(werte);
+    if (neu.bildwinkel === rahmen.bildwinkel && neu.hoehe === rahmen.hoehe) return;
+    const { bildwinkel, hoehe } = eigenerBlick;
+    if (bildwinkel === rahmen.bildwinkel && hoehe === rahmen.hoehe) {
+      eigenerBlick = { ...eigenerBlick, bildwinkel: neu.bildwinkel, hoehe: neu.hoehe };
+      szene.blicke(eigenerBlick);
+    }
+    rahmen = neu;
+  };
 
   let geplant = false;
   const anwenden = () => {
@@ -171,6 +218,7 @@ async function starte(): Promise<void> {
     requestAnimationFrame(() => {
       geplant = false;
       szene.setzeWerte(werte);
+      rahme();
       ki.geaendert();
     });
   };
@@ -206,7 +254,7 @@ async function starte(): Promise<void> {
     angefasst: (regler) => {
       zieht = true;
       clearTimeout(blickuhr);
-      if (kameraFolgt) szene.blicke(regler.blick);
+      if (kameraFolgt) szene.blicke(regler.gruppe === "hair" ? ausschnitt(werte, regler.blick) : regler.blick);
     },
     // Wie im alten FaceMaker schaut die Kamera schon beim Darüberfahren hin. Beim KI-Gesicht erst beim Anfassen, das ist ruhiger.
     ueber: (regler) => {
@@ -269,7 +317,7 @@ async function starte(): Promise<void> {
   $("als-bild").onclick = () => speichere(szene.aufnahme(2048, eigenerBlick, null, false).bild, "gesicht.png");
   $("als-ki-bild").onclick = () => speichere(vonVorn(eigenerBlick)
     ? kiFlaeche.canvas.toDataURL("image/png")
-    : szene.aufnahme(1024, { ...eigenerBlick, bildwinkel: FRONTAL.bildwinkel }, HINTERGRUND, false, true).bild, "ki-gesicht.png");
+    : szene.aufnahme(1024, { ...eigenerBlick, bildwinkel: ausschnitt(werte).bildwinkel }, HINTERGRUND, false, true).bild, "ki-gesicht.png");
   $("als-glb").onclick = async () =>
     speichere(new Blob([await szene.alsGlb()], { type: "model/gltf-binary" }), "gesicht.glb");
   $("als-werte").onclick = () =>
@@ -327,7 +375,7 @@ async function starte(): Promise<void> {
     eigenerBlick = { ...eigenerBlick, ...b };
     szene.blicke(eigenerBlick);
   };
-  $("frontal").onclick = () => stelleBlick(FRONTAL);
+  $("frontal").onclick = () => stelleBlick(ausschnitt(werte));
   $("person").onclick = () => {
     seed = Math.floor(Math.random() * 2 ** 31);
     ki.geaendert();
@@ -382,6 +430,7 @@ async function starte(): Promise<void> {
   }).observe(leinwand);
 
   feld.setze(werte);
+  rahme();
   szene.setzeWerte(werte);
   merke();
   balken.remove();

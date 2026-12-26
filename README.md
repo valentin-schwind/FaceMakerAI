@@ -1,6 +1,6 @@
 # FaceMakerAI
 
-Nachfolger von [FaceMaker](https://github.com/valentin-schwind/facemaker): Gesichter mit 41 Reglern gestalten,
+Nachfolger von [FaceMaker](https://github.com/valentin-schwind/facemaker): Gesichter mit 57 Reglern gestalten,
 als 3D-Modell und als realistisches KI-Gesicht zu denselben Werten.
 
 - **3D-Modell:** läuft komplett im Browser und reagiert sofort. Form und Aussehen entsprechen dem alten FaceMaker.
@@ -21,7 +21,7 @@ Voraussetzungen: [Node.js](https://nodejs.org) ab Version 22 und Python 3.11 bis
     pip install -r server/requirements.txt
     python server/app.py
 
-Danach http://127.0.0.1:8000 öffnen. Beim ersten Start lädt der Server etwa 6 GB Modelle herunter, das 3D-Modell ist
+Danach http://127.0.0.1:8000 öffnen. Beim ersten Start lädt der Server etwa 10 GB Modelle herunter, das 3D-Modell ist
 sofort bedienbar.
 
 Unter Windows ist die Zeile mit `--index-url` wichtig, sonst installiert `pip` ein PyTorch ohne Unterstützung für die
@@ -47,47 +47,108 @@ Anmeldung gibt es nicht.
 |---|---|
 | `web/src/regler.ts` | alle Regler als Daten: Namen, Enden, Formen, Kamerablick |
 | `web/src/gesicht.ts` | Reglerwerte zu Morphgewichten und Texturebenen |
-| `web/src/frisur.ts` | offenes Haar: Strähnen nach Länge und Wellen |
+| `web/src/frisur.ts` | offenes Haar: Strähnen nach Länge, Wellen und Krause |
+| `web/src/bart.ts` | Barthaare nach Länge, Form und Dichte |
 | `web/src/modelle.ts`, `shader.ts`, `szene.ts` | Verformung, Hautschattierung, Darstellung |
 | `web/src/ki.ts` | hält das KI-Gesicht auf dem Stand der Regler |
 | `server/bildmodell.py` | Rendering, Tiefenkarte und Kanten zu realistischem Bild |
-| `server/angleichen.py` | rückt den Mund auf seinen Platz und begrenzt die Helligkeit der Haare |
+| `server/angleichen.py` | rückt den Mund auf seinen Platz, gleicht Farben an und stellt den Kopf frei |
 | `tools/assets_konvertieren.py` | erzeugt `web/public/assets` aus dem alten Repo |
+| `tools/haut_ebenen.py` | erzeugt die Texturen für Falten, Sommersprossen, Muttermale, Narbe, Bart und graues Haar |
 
 ### Wie das KI-Gesicht entsteht
 
-Die Seite schickt das gerenderte Gesicht und seine Tiefenkarte an den Server. Stable Diffusion 1.5 (Realistic Vision
-5.1) macht daraus ein realistisches Bild, die Tiefenkarte hält dabei die Kopfform fest, die Kanten des Renderings
-Mund, Brauen und Lider. Geschlecht, Haut-, Haar- und Augenfarbe stehen zusätzlich im Text, zwischen zwei Stufen werden
-die Textvektoren gemischt. Make-up und Augenfarbe schwächt das Modell stark ab, deshalb legt die Seite sie danach aus
-dem 3D-Modell darüber. Make-up wirkt so ohne neues Bild. Sehr schmale und breite Münder zieht das Modell zur Mitte
-zurück. Der Server verschiebt die Lippen deshalb danach auf ihre Stelle im 3D-Modell. Haare werden höchstens so hell
-wie im 3D-Modell und übernehmen neben dunkler Haut auch dessen Farbton und Kontrast.
+Die Seite schickt das gerenderte Gesicht und seine Tiefenkarte an den Server. Stable Diffusion XL (RealVisXL Lightning)
+macht daraus in sechs Schritten ein Foto von 896 × 1120 Punkten und zeichnet das Bild von vorn danach in drei Schritten
+noch einmal leicht nach. Erst dabei entstehen Poren und einzelne Haare. Die Tiefenkarte hält die Kopfform fest, die Kanten
+des Renderings Mund, Brauen und Lider. Alle Merkmale stehen zusätzlich in einem Satz. Zwischen zwei Stufen eines Reglers
+werden die Textvektoren gemischt, so ändert sich das Bild stufenlos (`beschreibungen` in `server/bildmodell.py`). Nahe den
+Enden der Formregler darf sich das Bild weniger vom Rendering lösen, sonst zieht das Modell ungewöhnliche Formen zum
+üblichen Gesicht zurück.
 
-In der Mitte liegt das KI-Bild wie eine Haut auf dem 3D-Modell (`projiziere` in `web/src/szene.ts`). Gerechnet wird es
-immer von vorn, die Seite wirft es aus dieser Kamera auf das Modell. Dort haftet es: Beim Drehen und Verformen geht es
-mit, neue Farben werden darauf übertragen, und das nächste KI-Bild blendet weich darüber. Hals und Stellen, die von vorn
-nur schräg oder gar nicht zu sehen sind, behalten beim Drehen die Farben des 3D-Modells, an den Ton des KI-Bildes
-angeglichen und mit dessen Schatten. Die Kamera dreht sich höchstens 45 Grad zur Seite und 30 Grad nach oben und unten, dahinter wirken die
-Augen verzerrt.
+Was das Rendering als Strich zeigt, malt das Modell als Strich nach, dann sieht das Foto gezeichnet aus. Deshalb kommen
+Haare und Falten weichgezeichnet und fast ohne Kanten an. Falten zeichnet das Modell nach dem Text, der dafür ein etwas
+älteres Gesicht beschreibt und den Unterschied zu einem jungen verstärkt. Ab 62 Jahren kommen Falten und Tränensäcke im
+Startbild kräftiger an, als sie das Rendering zeigt. Zwischen den Brauen zeichnet das Modell bei Alten gern Zornesfalten.
+Der Server glättet sie und hebt die inneren Enden der Brauen etwas an.
+
+Make-up und Augenfarbe schwächt das Modell stark ab, deshalb legt die Seite sie danach aus dem 3D-Modell darüber.
+Make-up wirkt so ohne neues Bild. Sehr schmale und breite Münder zieht das Modell zur Mitte zurück, der Server verschiebt
+die Lippen deshalb danach auf ihre Stelle im 3D-Modell. Zuletzt stellt er den Kopf frei, damit am Umriss echte Haarspitzen
+stehen und nicht die Strähnen des 3D-Modells.
+
+In der Mitte liegt das KI-Bild wie eine Haut auf dem 3D-Modell (`projiziere` in `web/src/szene.ts`). Dort haftet es: Beim
+Drehen und Verformen geht es mit, neue Farben werden darauf übertragen, und das nächste KI-Bild blendet weich darüber.
+Ruhen die Regler eine halbe Sekunde, rechnet der Server im Hintergrund noch je ein Bild für die linke und die rechte
+Seite. Grundlage ist der gedrehte Kopf, auf dem schon das Gesicht von vorn liegt. Wo es unverzerrt aufliegt, bleibt es
+unverändert, neu entstehen nur Schläfe, Wange, Ohr, Haare und Hals. Das Drehen selbst löst keine Rechnung aus. Solange
+die Seiten fehlen, zeigen schräge Stellen die Farben des 3D-Modells, an das KI-Bild angeglichen. Strähnen, an deren Stelle
+die Bilder Haut zeigen, fallen beim Drehen weg, sonst stünden sie dort als harte Borsten.
+
+Die Kamera dreht sich höchstens 45 Grad zur Seite und 30 Grad nach oben und unten, dahinter wirken die Augen verzerrt.
 
 ### Wie die Frisur entsteht
 
-`web/src/frisur.ts` lässt 5.000 schmale Strähnen aus der Kopfhaut wachsen, kämmt sie von einem Seitenscheitel weg und
-lässt sie über Kopf und Schultern nach vorn oder hinten fallen. Das Gesicht bleibt frei. Haarlänge und Wellen stehen auch im Text für das
+`web/src/frisur.ts` lässt 5.000 schmale Strähnen aus der Kopfhaut wachsen, kämmt sie vom Scheitel weg und
+lässt sie über Kopf und Schultern nach vorn oder hinten fallen. Das Gesicht bleibt bis auf den Pony frei. Haarlänge, Wellen und Pony stehen auch im Text für das
 Bildmodell, Strähnen (Bündelung) und Volumen wirken über die Form, die Haarfarbe gilt für Kopfhaut und Strähnen. Steht die Haarlänge ganz links, ist das Haar wie im alten
-FaceMaker zurückgekämmt, und Wellen, Strähnen und Volumen haben keine Wirkung.
+FaceMaker zurückgekämmt, und die übrigen Formregler für das Haar haben keine Wirkung.
+
+Krauses Haar steht rund vom Kopf ab, die Haarlänge bestimmt dann die Größe des Afros. Damit er ganz ins Bild passt, geht
+der Ausschnitt der KI-Bilder dafür etwas weiter auf (`ausschnitt` in `web/src/szene.ts`). Pony und Scheitel wirken dann kaum noch.
+
+Nasenrücken, Nasenknorpel, Augenhöhle, Wangen und Kinngrübchen erkennt man von vorn fast nur an Licht und Schatten, und
+dort malt das Bildmodell gern das Übliche. Der Server überträgt deshalb die weichen Schatten des Renderings auf diese
+Zonen, je weiter der Regler von der Mitte weg steht, desto stärker (`relief`).
+
+Die Hautfarbe übernahm das Bildmodell kaum, fast jede Haut wurde hell und rosig. Der Server bringt sie deshalb nach jedem
+Durchgang auf die Farbe des Renderings (`hautton`). Eine Kurve hebt dabei die Helligkeit, denn im Foto ist Haut heller.
+Der Regler „Details“ glättet Poren oder hebt sie hervor (`poren`) und steht zusätzlich im Text.
+
+Das Bildmodell passt die Brauen gern den Haaren an. Der Server bringt sie danach auf die Farbe des 3D-Modells, gemessen an
+der Haut um sie herum (`brauenfarbe` in `server/angleichen.py`). Männern ohne Bart zeichnet das Modell gern Stoppeln, die nimmt der
+Server vor dem Nachzeichnen weg (`rasiere`).
+
+### Alter, Haut, Bart und Herkunft
+
+Der Text allein bewirkt beim Bildmodell wenig, deshalb zeigt schon das 3D-Modell alle Merkmale. Falten sind eine
+Texturebene je Geschlecht, gewonnen aus zwei Bildern eines Bildmodells (`tools/vorlagen`), dazu hängen Lider,
+Mundwinkel und Wangen, der Kiefer wird weicher und die Lippen dünner. Der Bart besteht aus 16.000 einzelnen Haaren. Bei kurzen Bärten bekommt der
+Server für die Kanten ein zweites Rendering ohne Stoppeln, sonst würden daraus dunkle Krümel. Sommersprossen, Muttermale
+und Narbe lässt das Modell fast ganz weg. Der Server legt sie auf das Gesicht, bevor er es leicht
+nachzeichnet, so wachsen sie in die Haut ein.
+
+Die Regler für die Herkunft ändern nur Gesichtszüge, nie die Hautfarbe. Null ist das europäische Durchschnittsgesicht der
+alten Modelle.
+
+- **Afrikanisch, Ostasiatisch:** Am rechten Ende entsprechen Breite von Nase, Mund, Gesicht und Kiefer, Gesichtslänge,
+  Augenabstand und Nasentiefe den mittleren Unterschieden aus Zhuang u. a. (2010), *Facial Anthropometric Differences among
+  Gender, Ethnicity, and Age Groups*, Annals of Occupational Hygiene 54(4), 391–402, mit 3.997 Berufstätigen in den USA.
+  „Ostasiatisch“ beruht auf deren Gruppe „Other“, die überwiegend, aber nicht nur asiatisch ist. Lippenvolumen und
+  Augenform sind geschätzt.
+- **Südasiatisch:** ganz geschätzt, vergleichbare Mittelwerte fehlen.
+
+Es sind Mittelwerte, innerhalb jeder Gruppe unterscheiden sich Gesichter stark. Dazu kommen die Vorstellungen, die das
+Bildmodell selbst mitbringt. Vor einer Studie sollten die Regler deshalb an echten Gesichtern geprüft werden.
 
 ### Unterschiede zum alten FaceMaker
 
-- Das Fenster „Haare“ mit Haarlänge, Wellen, Strähnen und Volumen ist neu. Links und Dateien von früher gelten weiter, das Haar ist dort zurückgekämmt.
+- Das Fenster „Haare“ mit Haarlänge, Wellen, Krause, Strähnen, Volumen, Pony und Scheitel ist neu. Links und Dateien von früher gelten weiter, das Haar ist dort zurückgekämmt.
+- Neu sind auch die Fenster „Alter und Haut“, „Bart“ und „Herkunft“ sowie die Regler „Graue Haare“ und „Brauenlänge“. Das Alter beginnt bei 20 Jahren,
+  30 Jahre entspricht dem bisherigen Gesicht. Gruppen lassen sich am Titel auf- und zuklappen.
 - Die Schattierung folgt der Verformung. Früher blieb sie bei jeder Form die des Durchschnittsgesichts.
 - Haarfarben gehen ohne durchscheinende Haut ineinander über.
+- Manche Regler endeten bei Formen, die es bei Menschen nicht gibt: Augenabstand, Augendrehung, Nasenlänge, schmale Nase,
+  breiter Nasenrücken, schmaler Mund, Mundhöhe und dicker Hals. Sie enden jetzt früher (`GRENZE` in `web/src/gesicht.ts`), bei 60
+  bis 85 % der alten Form. Die Werte sind nach Augenschein geschätzt. Gespeicherte Gesichter sehen dort etwas gemäßigter
+  aus als im alten FaceMaker. Wer Daten der alten Studie genau nachstellen will, leert diese Liste.
+- Ganz helle und ganz dunkle Haut sind nicht mehr fast weiß und fast schwarz, die Pupille heller Augen ist schwarz.
 - Studie, Fragebogen und das Speichern von Nutzerdaten sind nicht enthalten.
 
 Die Reglerwerte heißen wie im alten Datensatz und haben denselben Bereich von 0 bis 1.
 
 ## Herkunft
 
-Modelle und Texturen stammen aus dem alten FaceMaker (GPL v2). Die Schrift Figtree steht unter der SIL Open
-Font License, das Bildmodell unter der CreativeML OpenRAIL-M.
+Modelle und Texturen stammen aus dem alten FaceMaker (GPL v2), die neuen Hautebenen aus `tools/haut_ebenen.py`. Die Schrift Figtree steht unter der SIL Open
+Font License, das Bildmodell RealVisXL unter der CreativeML OpenRAIL++-M, das Steuernetz (xinsir ControlNet Union) unter Apache 2.0
+und der Bilddecoder (sdxl-vae-fp16-fix) unter MIT.

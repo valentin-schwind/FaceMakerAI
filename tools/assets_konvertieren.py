@@ -48,6 +48,20 @@ TEXTUREN = (
 SCHWELLE = 1e-5  # kleinere Verschiebungen sind Rundungsfehler des Exports
 
 
+def iris(name: str, bild: Image.Image, braun: Image.Image) -> Image.Image:
+    """Helle Augen hatten eine graue Pupille, schwarze waren eine Scheibe ohne Zeichnung."""
+    if name == "eye_black":  # auch fast schwarze Augen sind ein sehr dunkles Braun
+        bild = braun
+    feld = np.array(bild.convert("RGBA")).astype(float)
+    farbe = feld[..., :3]
+    if name == "eye_black":
+        farbe *= 0.45
+    elif name in ("eye_brightblue", "eye_grey"):
+        pupille = farbe[feld.shape[0] // 2, feld.shape[1] // 2].copy()
+        farbe[:] = (farbe - pupille) * (1.25 if name == "eye_grey" else 1.05) * 255 / (255 - pupille)
+    return Image.fromarray(feld.clip(0, 255).round().astype(np.uint8), "RGBA")
+
+
 def lies(pfad: Path) -> dict:
     return json.loads(pfad.read_text(encoding="latin-1"))
 
@@ -135,7 +149,10 @@ def main(alt: Path, ziel: Path) -> None:
 
     (ziel / "texturen").mkdir(exist_ok=True)
     for name in TEXTUREN:
-        Image.open(modelle / f"{name}.png").save(ziel / "texturen" / f"{name}.webp", quality=92, method=6)
+        bild = Image.open(modelle / f"{name}.png")
+        if name.startswith("eye_"):
+            bild = iris(name, bild, Image.open(modelle / "eye_brown.png"))
+        bild.save(ziel / "texturen" / f"{name}.webp", quality=92, method=6)
 
 
 if __name__ == "__main__":
