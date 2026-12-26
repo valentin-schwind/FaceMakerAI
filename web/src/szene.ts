@@ -655,6 +655,10 @@ export class Gesichtsszene {
    */
   faerbe(ziel: CanvasRenderingContext2D, form: Werte, farben: Werte, blick: Blick): void {
     const { width, height } = ziel.canvas;
+    // Am weichen Umriss schiene der weiße Grund der Schminke durch. Deshalb wird das Bild so lange deckend.
+    const vorher = neueFlaeche(width, height).canvas;
+    vorher.getContext("2d")!.drawImage(ziel.canvas, 0, 0);
+    for (let i = 0; i < 8; i++) ziel.drawImage(vorher, 0, 0);
     this.mitWerten({ ...form, eyeColor: farben.eyeColor }, () => {
       const auflegen = (teil: Teil, ebenen: Ebene[], grund: string | null, mischung: GlobalCompositeOperation, a: number) => {
         this.nurTeil(teil, (f, kante) => {
@@ -676,6 +680,10 @@ export class Gesichtsszene {
       const schminke = makeup(farben).filter((e) => e.deckkraft > 0.001);
       if (schminke.length) auflegen("face", schminke, "#fff", "multiply", 1);
     });
+    ziel.save();
+    ziel.globalCompositeOperation = "destination-in";
+    ziel.drawImage(vorher, 0, 0);
+    ziel.restore();
     this.zeichne();
   }
 
