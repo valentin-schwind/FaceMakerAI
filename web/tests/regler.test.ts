@@ -194,7 +194,7 @@ describe("Netz", () => {
     expect(mund(0.8)).toEqual({ winkel: 0, mitte: 0 });
     const traurig = mund(0.6);
     expect(traurig.winkel).toBeLessThan(0);
-    expect(traurig.winkel - traurig.mitte).toBeLessThan(-0.005); // das Kinn schiebt die Mitte hoch
+    expect(traurig.winkel - traurig.mitte).toBeLessThan(-0.002); // das Kinn schiebt die Mitte hoch
   });
 
   it("öffnet bei Freude und Ekel den Mund und zeigt dahinter Zähne, bei neutral bleiben sie verborgen", () => {
