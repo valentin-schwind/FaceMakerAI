@@ -1,0 +1,12 @@
+torch>=2.7
+diffusers>=0.35,<1
+transformers>=4.50
+accelerate
+peft
+fastapi
+uvicorn
+pillow
+numpy
+opencv-contrib-python
+mediapipe
+scipy

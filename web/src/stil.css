@@ -1,0 +1,228 @@
+/* Aufbau und Maße des alten FaceMaker: dunkle Bühne, helle Reglergruppen an beiden Rändern, Zeilen mit 42 Punkten.
+   Auch Schienen, Griffe und graue runde Knöpfe folgen dem alten Editor. Orange zeigt, was verändert ist oder gerade angefasst wird. */
+:root {
+  color-scheme: light;
+  --feld: #ebebebf5;
+  --glas: blur(18px) saturate(1.3);
+  --orange: #f58825;
+  --grau: #6b6b6b;
+  --schatten: 0 6px 24px #00000059;
+  --seite: 348px;
+  /* 42 wie früher. In niedrigen Fenstern rücken die 20 Zeilen zusammen, aber nur, solange die Schrift Platz hat. */
+  --zeile: clamp(37px, (100vh - 145px) / 20, 42px);
+}
+
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+.unsichtbar { position: absolute; clip-path: inset(50%); }
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: #0b0b0b;
+  color: #000;
+  font: 500 15px/1.25 "Figtree Variable", Figtree, Arial, sans-serif;
+}
+
+button { font: inherit; letter-spacing: inherit; color: inherit; border: 0; padding: 0; background: none; cursor: pointer; }
+button:disabled { opacity: 0.35; cursor: default; }
+:focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; }
+h2 { margin: 0; font-size: 15px; font-weight: 700; }
+svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+svg .voll { fill: currentColor; stroke: none; }
+
+/* Bühne */
+#buehne {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  overflow: hidden;
+  background: radial-gradient(ellipse 60% 75% at 50% 45%, #474747, #1c1c1c 70%, #0b0b0b);
+}
+#gesicht { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; outline-offset: -4px; }
+#gesicht:active { cursor: grabbing; }
+
+#ansicht {
+  position: absolute;
+  inset: auto 0 14px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+#ansicht > * { pointer-events: auto; }
+#umschalter { display: flex; padding: 3px; border-radius: 20px; background: #000000a6; backdrop-filter: var(--glas); color: #fff; }
+#umschalter button { height: 32px; padding: 0 16px; border-radius: 16px; font-weight: 600; }
+#umschalter button:hover { background: #ffffff26; }
+#umschalter button[aria-pressed="true"] { background: #fff; color: #000; }
+#ki-status { margin: 0; max-width: min(430px, 90cqw); padding: 6px 14px; border-radius: 16px; background: #000000a6; backdrop-filter: var(--glas); color: #fff; text-align: center; text-wrap: pretty; }
+#ki-status:empty { display: none; }
+[data-ki="rechnet"] #ki-status::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  vertical-align: -2px;
+  border: 2px solid #ffffff4d;
+  border-top-color: var(--orange);
+  border-radius: 50%;
+  animation: drehen 0.8s linear infinite;
+}
+@keyframes drehen { to { rotate: 1turn; } }
+
+#ladebalken { position: absolute; inset: 0; display: grid; place-content: center; gap: 12px; justify-items: center; color: #ddd; font-size: 22px; font-weight: 300; text-align: center; }
+#ladebalken p { margin: 0; }
+#ladebalken div { width: 240px; height: 4px; border-radius: 2px; background: #ffffff40; overflow: hidden; }
+#ladebalken i { display: block; height: 100%; width: var(--anteil, 0%); background: var(--orange); }
+#ladebalken.fehler div { display: none; }
+
+/* Reglergruppen */
+#gruppen { display: none; }
+body:not(.bereit) #felder { visibility: hidden; }
+.seite { position: absolute; top: 0; width: calc(var(--seite) + 2px); max-height: 100%; overflow: hidden auto; scrollbar-width: thin; padding: 1px 1px 12px; }
+#links { left: 0; }
+#rechts { right: 0; }
+.gruppe { margin-bottom: 1px; border-radius: 4px; background: var(--feld); backdrop-filter: var(--glas); box-shadow: var(--schatten); }
+.gruppe.geloest { position: fixed; z-index: 3; }
+.gruppe > header { display: flex; align-items: center; justify-content: space-between; height: 26px; padding: 0 6px 0 8px; border-radius: 4px 4px 0 0; background: #fff; cursor: move; touch-action: none; user-select: none; }
+.gruppe.gewaehlt > header { background: var(--orange); }
+.frage { width: 18px; height: 18px; margin-right: 1px; border-radius: 50%; background: var(--grau); color: #fff; font-size: 13px; font-weight: 700; line-height: 18px; }
+.frage:hover, .rund:hover, .runde button:hover:not(:disabled) { background: #222; }
+
+.zeile { display: grid; grid-template-columns: 118px 1fr 22px; align-items: center; column-gap: 6px; height: var(--zeile); padding: 0 6px; }
+.zeile:hover, .zeile:focus-within { background: #fff; }
+.zeile label { line-height: 1.15; }
+.schiene { position: relative; height: 100%; }
+/* Teilstriche wie früher: 20 Schritte, jeder fünfte Strich ist lang. Die äußeren liegen unter der Mitte des Griffs. */
+.schiene::before {
+  content: "";
+  position: absolute;
+  inset: 15px 8.5px auto;
+  height: 6px;
+  background:
+    repeating-linear-gradient(90deg, #555 0 1px, #0000 0 calc((100% - 1px) / 4)) 0 0 / 100% 6px no-repeat,
+    repeating-linear-gradient(90deg, #777 0 1px, #0000 0 calc((100% - 1px) / 20)) 0 0 / 100% 4px no-repeat;
+}
+.schiene small, .schiene output { position: absolute; top: 21px; font-size: 13px; line-height: 16px; white-space: nowrap; color: #222; }
+.schiene small:last-of-type { right: 0; }
+.schiene output {
+  left: clamp(20px, 9px + var(--ort) * (100% - 18px), 100% - 20px);
+  translate: -50%;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: #fff;
+  pointer-events: none;
+}
+.schiene output:empty { display: none; }
+
+input[type="range"] { appearance: none; position: absolute; top: 0; left: 0; width: 100%; height: 20px; margin: 0; background: none; cursor: pointer; touch-action: pan-y; }
+/* Dunkle Schiene, heller Griff mit Punkt. Der Punkt wird orange, sobald der Regler verändert ist. */
+input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--verlauf, #707070); }
+input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: var(--verlauf, #707070); }
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--punkt, #7a7a7a) 3.5px, #0000 4.2px), linear-gradient(#fff, #e4e4e4);
+  box-shadow: 0 0 0 1px var(--rand, #0000004d), 0 1px 4px #00000080;
+}
+input[type="range"]::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--punkt, #7a7a7a) 3.5px, #0000 4.2px), linear-gradient(#fff, #e4e4e4);
+  box-shadow: 0 0 0 1px var(--rand, #0000004d), 0 1px 4px #00000080;
+}
+.geaendert input { --punkt: var(--orange); }
+input[type="range"]:is(:hover, :active, :focus-visible) { --rand: var(--orange); }
+input[type="range"]:focus-visible { outline: 0; }
+input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--orange); }
+input[type="range"]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--orange); }
+
+.rund { width: 20px; height: 20px; border-radius: 50%; background: var(--grau); color: #fff; }
+.rund svg { scale: 1.25; stroke-width: 2.6; }
+
+/* Knöpfe unten rechts */
+#werkzeuge > header { height: 28px; }
+#sprache { color: #333; text-decoration: underline; }
+#sprache:hover { color: #000; }
+.knoepfe { display: flex; align-items: center; gap: 10px; padding: 7px; }
+.runde { flex: none; display: grid; grid-template-columns: repeat(5, 32px); gap: 6px 7px; }
+.runde button { width: 32px; height: 32px; padding: 2px; border-radius: 50%; background: var(--grau); color: #fff; }
+#kamera[aria-pressed="true"] { background: #222; }
+#sichern { flex: 1; height: 48px; border-radius: 4px; background: #d6d6d6; font-size: 16px; font-weight: 600; }
+#sichern:hover { background: var(--orange); }
+
+/* Menü und Erklärungen */
+#sichern-menue { position: fixed; inset: auto; margin: 0; padding: 5px; border: 0; border-radius: 12px; background: #fff; box-shadow: var(--schatten); }
+#sichern-menue button { display: block; width: 100%; padding: 0 14px; min-height: 36px; border-radius: 8px; text-align: left; font-size: 16px; }
+#sichern-menue button:hover:not(:disabled) { background: #0000000f; }
+#sichern-menue hr { border: 0; border-top: 1px solid #ddd; margin: 4px; }
+#kasten { width: min(640px, 100vw - 24px); max-height: calc(100% - 24px); padding: 28px 36px; border: 0; border-radius: 16px; color: #000; box-shadow: var(--schatten); }
+#kasten::backdrop { background: #141414cc; }
+#kasten h2 { margin-bottom: 14px; font-size: 24px; font-weight: 600; text-wrap: balance; }
+#kasten p { margin: 0 0 8px; font-size: 17px; line-height: 1.5; }
+#kasten form { margin-top: 20px; text-align: right; }
+#kasten form button { height: 44px; padding: 0 22px; border-radius: 10px; background: var(--orange); font-size: 16px; font-weight: 600; }
+#kasten form button:hover { background: #ff9d45; }
+
+#meldung {
+  position: fixed;
+  z-index: 5;
+  inset: auto auto 72px 50%;
+  translate: -50% 0;
+  padding: 10px 18px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: var(--schatten);
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+#meldung.sichtbar { opacity: 1; }
+
+@media (max-width: 1150px) {
+  :root { --seite: 300px; }
+  .zeile { grid-template-columns: 98px 1fr 22px; column-gap: 5px; }
+  .zeile label { font-size: 14px; line-height: 1.05; hyphens: auto; }
+  .knoepfe { flex-wrap: wrap; }
+  #sichern { flex: 1 0 100%; height: 40px; }
+}
+
+/* Handy: Gesicht oben, Gruppen darunter als Liste */
+@media (max-width: 860px) {
+  :root { --zeile: 50px; }
+  body { display: grid; grid-template: 46% auto minmax(0, 1fr) / minmax(0, 1fr); }
+  #buehne { position: relative; inset: auto; }
+  #ansicht { inset: auto 0 8px; }
+  #umschalter button { height: 40px; }
+  #gruppen { display: flex; overflow-x: auto; scrollbar-width: none; background: #fff; }
+  #gruppen button { flex: none; min-height: 44px; padding: 0 11px; font-size: 17px; font-weight: 600; color: #444; }
+  #gruppen button[aria-current] { color: #000; box-shadow: inset 0 -3px var(--orange); }
+  #felder { overflow-y: auto; overscroll-behavior: contain; background: #e6e6e6; }
+  .seite { position: static; width: auto; max-height: none; overflow: visible; padding: 0; }
+  .gruppe { box-shadow: none; border-radius: 0; }
+  .gruppe > header { height: 32px; border-radius: 0; cursor: default; touch-action: auto; }
+  .frage, .rund { width: 32px; height: 32px; margin: 0; border: 4px solid #0000; background-clip: padding-box; line-height: 24px; }
+  .zeile { grid-template-columns: 134px 1fr 32px; column-gap: 12px; padding: 0 12px; }
+  .zeile label { font-size: 17px; }
+  .schiene { height: 40px; }
+  .schiene small, .schiene output { top: 24px; font-size: 15px; }
+  .schiene::before { top: 16px; }
+  input[type="range"] { top: -4px; height: 32px; }
+  .knoepfe { padding: 12px; }
+  .runde { gap: 10px 12px; grid-template-columns: repeat(5, 44px); }
+  .runde button { width: 44px; height: 44px; padding: 5px; }
+  #ordnen { display: none; }
+  #kasten { padding: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, ::after { animation: none !important; transition: none !important; }
+}

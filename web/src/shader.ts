@@ -1,0 +1,268 @@
+/**
+ * Beleuchtung des alten FaceMaker in WebGL 2.
+ *
+ * Haut: weich umlaufendes Licht und Glanz nach Kelemen/Szirmay-Kalos (aus "ShaderSkin" von alteredq).
+ * Alles andere: Blinn-Phong wie in three.js r67. Farben werden wie damals mit Gamma 2 gerechnet,
+ * deshalb das Quadrat beim Lesen und die Wurzel am Ende.
+ */
+
+export const VERTEX = /* glsl */ `
+#include <common>
+#include <shadowmap_pars_vertex>
+varying vec2 vUv;
+varying vec3 vNormale;
+varying vec3 vBlick;
+// Punkt und Normale bei der Aufnahme des KI-Bildes, je für das neue (0) und das vorige (1). So haftet es an der Haut.
+attribute vec3 kiPunkt0;
+attribute vec3 kiPunkt1;
+attribute vec3 kiNormale0;
+attribute vec3 kiNormale1;
+attribute vec2 hals;
+uniform mat4 kiMatrix;
+uniform vec3 kiOrt;
+varying vec4 vKi0;
+varying vec4 vKi1;
+varying vec2 vKiZugewandt;
+varying vec2 vHals;
+float zugewandt(vec3 punkt, vec3 n) { return dot(normalize(n), normalize(kiOrt - punkt)); }
+void main() {
+  vUv = uv;
+  #include <beginnormal_vertex>
+  #include <defaultnormal_vertex>
+  #include <begin_vertex>
+  #include <project_vertex>
+  #include <worldpos_vertex>
+  #include <shadowmap_vertex>
+  vNormale = transformedNormal;
+  vBlick = -mvPosition.xyz;
+  vec3 punkt0 = (modelMatrix * vec4(kiPunkt0, 1.0)).xyz, punkt1 = (modelMatrix * vec4(kiPunkt1, 1.0)).xyz;
+  vKi0 = kiMatrix * vec4(punkt0, 1.0);
+  vKi1 = kiMatrix * vec4(punkt1, 1.0);
+  vKiZugewandt = vec2(zugewandt(punkt0, kiNormale0), zugewandt(punkt1, kiNormale1));
+  vHals = hals;
+}`;
+
+export const FRAGMENT = /* glsl */ `
+#include <common>
+#include <packing>
+#include <lights_pars_begin>
+#include <shadowmap_pars_fragment>
+#include <shadowmask_pars_fragment>
+
+uniform sampler2D tFarbe;
+uniform vec3 hauptlicht;
+uniform vec3 punktlicht;
+varying vec2 vUv;
+varying vec3 vNormale;
+varying vec3 vBlick;
+
+// Das KI-Porträt, aus seiner eigenen Kamera auf das Modell geworfen: 0 ist das neue, 1 das vorige.
+uniform sampler2D tKi[2];
+uniform sampler2D tKiTiefe[2];
+uniform sampler2D tKiTon[2];
+uniform sampler2D tKiFarbe[2];
+uniform sampler2D tHaarform;
+uniform float kiAnteil;
+uniform float kiBlende;
+uniform float kiSchraeg;
+varying vec4 vKi0;
+varying vec4 vKi1;
+varying vec2 vKiZugewandt;
+varying vec2 vHals;
+
+/** War diese Stelle im KI-Porträt zu sehen? 0 heißt verdeckt. */
+float kiFrei(sampler2D tiefe, vec2 ort, float abstand) {
+  float frei = 0.0;
+  vec2 schritt = 2.0 / vec2(textureSize(tiefe, 0));
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
+    float d = texture2D(tiefe, ort + vec2(x, y) * schritt).r;
+    float vorn = KI_NAH * KI_FERN / (KI_FERN - d * (KI_FERN - KI_NAH));
+    frei += 1.0 - smoothstep(2.0, 5.0, abstand - vorn);
+  }
+  return smoothstep(0.35, 0.95, frei / 9.0);
+}
+
+/**
+ * Verhältnis der Farben von KI-Porträt und 3D-Modell an dieser Stelle, leicht verwischt. Darin stecken auch die Schatten
+ * des Porträts, so bleiben sie dort erhalten, wo das 3D-Modell übernimmt. Felder: Haut, Haare, Stoff, Hals.
+ */
+vec3 kiTon(sampler2D ton, vec2 ort, float feld) {
+  return texture2D(ton, vec2(ort.x, (clamp(ort.y, 0.01, 0.99) + feld) / 4.0)).rgb;
+}
+
+/** Das 3D-Modell mit einem KI-Porträt darauf. Im Alphakanal steht, wie viel davon aus dem Porträt kommt. */
+vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alteFarbe, vec4 p, float zugewandt, vec3 modell, vec3 farbe) {
+  vec2 ort = p.xy / p.w * 0.5 + 0.5;
+  vec4 ki = texture2D(portraet, ort);
+  float w = smoothstep(0.5, 1.0, ki.a);
+  #ifdef DOUBLE_SIDED
+    return vec4(modell, w * kiFrei(tiefe, ort, p.w));
+  #else
+    // Von vorn gilt das ganze Bild. Gedreht zählen nur Stellen, die es frontal zeigt: Seitlich ist es gedehnt, und am Hals
+    // liegt darin der Schatten des Kinns.
+    float haar = 0.0;
+    #ifdef HAUT
+      haar = smoothstep(0.0, 0.3, texture2D(tHaarform, vUv).a);
+      // Was das Kinn verdeckt hat, bekommt den Schatten vom sichtbaren Hals daneben, nicht die Helligkeit des Kinns.
+      vec3 t = mix(mix(kiTon(ton, ort, 0.0), kiTon(ton, ort, 3.0), vHals.y), kiTon(ton, ort, 1.0), haar);
+    #elif defined(METALL)
+      vec3 t = kiTon(ton, ort, 2.0);
+    #else
+      vec3 t = vec3(1.0);
+    #endif
+    // Bei Haaren fällt die Dehnung kaum auf, dort darf mehr aus dem Bild bleiben.
+    float frontal = smoothstep(mix(0.42, 0.2, haar), mix(0.88, 0.6, haar), zugewandt);
+    // Verdecktes muss sofort weg, sonst liegt der Kiefer doppelt auf dem Hals. Der Rest darf sich Zeit lassen.
+    float sichtbar = kiFrei(tiefe, ort, p.w) * smoothstep(0.05, 0.3, zugewandt);
+    w *= mix(1.0, sichtbar, smoothstep(0.7, 3.0, kiSchraeg));
+    w *= 1.0 - vHals.x * smoothstep(1.0, 9.0, kiSchraeg);
+    w *= mix(1.0, frontal, smoothstep(2.0, 16.0, kiSchraeg));
+    // Neue Farben von Haut, Haaren, Augen oder Schminke gleich auf das Porträt übertragen, bis ein neues kommt.
+    vec3 vorher = texture2D(alteFarbe, vUv).rgb;
+    vec3 heller = ki.rgb + (farbe - vorher) * min(modell / (farbe + 0.05), 1.2) * t;
+    vec3 dunkler = ki.rgb * farbe / max(vorher, 0.01);
+    ki.rgb = mix(dunkler, heller, step(vorher, farbe));
+    return vec4(mix(min(modell * t, 1.0), ki.rgb, w), w);
+  #endif
+}
+
+const float HAUPT = 0.81;
+const float PUNKT = 0.16;
+const float UMGEBUNG = 0.0711;
+
+#ifdef RELIEF
+uniform sampler2D tRelief;
+vec3 relief(vec3 n) {
+  vec2 dx = dFdx(vUv), dy = dFdy(vUv);
+  float h = texture2D(tRelief, vUv).x;
+  vec2 dh = RELIEF * vec2(texture2D(tRelief, vUv + dx).x - h, texture2D(tRelief, vUv + dy).x - h);
+  vec3 sx = dFdx(-vBlick), sy = dFdy(-vBlick);
+  vec3 r1 = cross(sy, n), r2 = cross(n, sx);
+  float det = dot(sx, r1);
+  return normalize(abs(det) * n - sign(det) * (dh.x * r1 + dh.y * r2));
+}
+#endif
+
+#ifdef HAUT
+const vec3 WEICH = vec3(0.75, 0.375, 0.1875);
+const float RAUHEIT = 0.185;
+const float FARBE = 0.6275;
+const float GLANZ = 0.3765 * 0.75;
+
+float glanz(vec3 n, vec3 l, vec3 v) {
+  float nl = dot(n, l);
+  if (nl <= 0.0) return 0.0;
+  vec3 h = l + v, hn = normalize(h);
+  float nh = clamp(dot(n, hn), 0.001, 1.0);
+  float c2 = nh * nh, m2 = RAUHEIT * RAUHEIT;
+  float beckmann = exp((c2 - 1.0) / (c2 * m2)) / (m2 * c2 * c2);
+  float f = pow(1.0 - dot(v, hn), 5.0);
+  f += 0.028 * (1.0 - f);
+  return nl * beckmann * f / dot(h, h);
+}
+#endif
+
+void licht(vec3 n, vec3 l, vec3 v, float staerke, inout vec3 matt, inout vec3 spitze) {
+  float nl = dot(n, l);
+  #ifdef HAUT
+    matt += FARBE * staerke * mix(vec3(max(nl, 0.0)), vec3(0.5 * nl + 0.5), WEICH);
+    spitze += GLANZ * staerke * glanz(n, l, v);
+  #else
+    float d = max(nl, 0.0);
+    vec3 h = normalize(l + v);
+    float s = SPIEGELUNG + (1.0 - SPIEGELUNG) * pow(max(1.0 - dot(l, h), 0.0), 5.0);
+    matt += staerke * d;
+    spitze += s * staerke * d * pow(max(dot(n, h), 0.0), SCHAERFE) * (SCHAERFE + 2.0) / 8.0;
+  #endif
+}
+
+void main() {
+  vec4 textur = texture2D(tFarbe, vUv);
+  vec3 n = normalize(vNormale);
+  #ifdef DOUBLE_SIDED
+    n *= gl_FrontFacing ? 1.0 : -1.0;
+  #endif
+  #ifdef RELIEF
+    n = relief(n);
+  #endif
+  vec3 v = normalize(vBlick);
+
+  vec3 matt = vec3(0.0), spitze = vec3(0.0);
+  licht(n, normalize((viewMatrix * vec4(hauptlicht, 0.0)).xyz), v, HAUPT, matt, spitze);
+  vec3 zumPunkt = (viewMatrix * vec4(punktlicht, 1.0)).xyz + vBlick;
+  licht(n, normalize(zumPunkt), v, PUNKT * (1.0 - min(length(zumPunkt) / 1000.0, 1.0)), matt, spitze);
+
+  vec3 farbe = textur.rgb * textur.rgb;
+  #ifdef HAUT
+    farbe = farbe * (matt + UMGEBUNG * FARBE) + spitze * textur.r;
+  #elif defined(METALL)
+    farbe *= matt + UMGEBUNG + spitze;
+  #else
+    farbe = farbe * (matt + UMGEBUNG) + spitze;
+  #endif
+  #ifdef ABDUNKELN
+    farbe *= ABDUNKELN;
+  #endif
+
+  float schatten = 1.0 - 0.07 * (1.0 - getShadowMask());
+  vec4 bild = vec4(sqrt(farbe) * schatten, textur.a);
+  if (kiAnteil > 0.0) {
+    vec3 modell = sqrt(farbe); // ohne den harten Schlagschatten, im KI-Porträt ist keiner
+    vec4 ki = kiSchicht(tKi[0], tKiTiefe[0], tKiTon[0], tKiFarbe[0], vKi0, vKiZugewandt.x, modell, textur.rgb);
+    if (kiBlende < 1.0) {
+      ki = mix(kiSchicht(tKi[1], tKiTiefe[1], tKiTon[1], tKiFarbe[1], vKi1, vKiZugewandt.y, modell, textur.rgb), ki, kiBlende);
+    }
+    #ifdef DOUBLE_SIDED
+      bild.a *= 1.0 - ki.a * kiAnteil; // die Wimpern sind im KI-Porträt schon drauf
+    #else
+      bild.rgb = mix(bild.rgb, ki.rgb, kiAnteil);
+    #endif
+  }
+  gl_FragColor = bild;
+}`;
+
+/** Tiefenkarte für das Bildmodell: nah ist weiß, der Hintergrund schwarz. */
+export const TIEFE_VERTEX = /* glsl */ `
+varying float abstand;
+void main() {
+  vec4 p = modelViewMatrix * vec4(position, 1.0);
+  abstand = -p.z;
+  gl_Position = projectionMatrix * p;
+}`;
+
+export const TIEFE_FRAGMENT = /* glsl */ `
+varying float abstand;
+void main() {
+  gl_FragColor = vec4(vec3(clamp((1100.0 - abstand) / 135.0, 0.0, 1.0)), 1.0);
+}`;
+
+/** Zum Vergleichen der Farben: rot ist Haar, grün Haut im Gesicht oder am Hals (`nurHals`), blau Stoff. */
+export const MASKE_VERTEX = /* glsl */ `
+attribute vec2 hals;
+varying vec2 vUv;
+varying vec3 vNormale;
+varying float vHals;
+void main() {
+  vUv = uv;
+  vNormale = normalMatrix * normal;
+  vHals = hals.x;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
+export const MASKE_FRAGMENT = /* glsl */ `
+uniform sampler2D tHaarform;
+uniform bool nurHals;
+varying vec2 vUv;
+varying vec3 vNormale;
+varying float vHals;
+void main() {
+  #ifdef HAUT
+    float haar = texture2D(tHaarform, vUv).a;
+    float haut = (1.0 - haar) * smoothstep(0.1, 0.35, normalize(vNormale).z);
+    gl_FragColor = nurHals ? vec4(0.0, haut * vHals, 0.0, 1.0) : vec4(haar, haut * (1.0 - vHals), 0.0, 1.0);
+  #elif defined(METALL)
+    gl_FragColor = vec4(0.0, 0.0, 1.0, 1.0);
+  #else
+    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+  #endif
+}`;
