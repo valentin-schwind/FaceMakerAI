@@ -55,18 +55,10 @@ export function herkunft(w: Werte): [string, number][] {
   return Object.keys(HERKUNFT).map((n) => [n, w[n] / Math.max(1, summe)]);
 }
 
-/** Formen je Stufe des Ausdrucks. Die Muskelbewegungen (`mimik_…`) stehen in `modelle.ts`. */
-export const AUSDRUCK: Record<string, number>[] = [
-  { mimik_wut: 1, eyes_slim: 0.2, lips_thin: 0.5 },
-  { mimik_ekel: 1, eyes_slim: 1, lips_thin: 0.4 },
-  { mimik_angst: 1, eyes_open: 0.9 },
-  { mimik_trauer: 1, eyes_slim: 0.3, eyes_droopy: 0.3 },
-  {},
-  { mimik_freude: 1, eyes_slim: 0.4 },
-];
-
-/** Wie weit der Mund je Stufe des Ausdrucks aufgeht. Ein leichtes Lächeln bleibt geschlossen, siehe `gewichte`. */
-const MUND_OFFEN = [0, 0.8, 0.9, 0, 0, 0.93];
+/** Stufen des Ausdrucks. Ihre Muskelbewegungen (`mimik_…`, `offen_…`) stehen in `tools/mimik_uebertragen.py`. */
+export const AUSDRUCK = ["wut", "ekel", "angst", "trauer", null, "freude"];
+/** Bei diesen Stufen geht der Mund auf. */
+const MUND_OFFEN = ["angst", "freude"];
 
 /** Verschiebt nur eine Gesichtshälfte: `links` und `rechts` im Bild. */
 export const SEITE = /^(.*)\|(links|rechts)$/;
@@ -109,9 +101,17 @@ export function gewichte(werte: Werte): Map<string, number> {
   dazu(ALTERSFORM, gealtert(werte));
   for (const [name, anteil] of herkunft(werte)) dazu(HERKUNFT[name], anteil);
   const [stufe, anteil] = zwischenStufen(werte.expression, AUSDRUCK.length);
-  dazu(AUSDRUCK[stufe], 1 - anteil);
-  dazu(AUSDRUCK[stufe + 1], anteil);
-  setze("mund_offen", (MUND_OFFEN[stufe] * (1 - anteil) + MUND_OFFEN[stufe + 1] * anteil) ** 3);
+  let offen = 0;
+  for (const [name, teil] of [[AUSDRUCK[stufe], 1 - anteil], [AUSDRUCK[stufe + 1], anteil]] as const) {
+    if (!name) continue;
+    setze(`mimik_${name}`, teil);
+    // Schwach bleibt der Mund zu, ein leichtes Lächeln zeigt noch keine Zähne.
+    if (MUND_OFFEN.includes(name)) {
+      setze(`offen_${name}`, teil ** 2);
+      offen += teil ** 2;
+    }
+  }
+  setze("mund_offen", offen);
   dazu(SCHIEF, werte.faceAsymmetry);
   return g;
 }

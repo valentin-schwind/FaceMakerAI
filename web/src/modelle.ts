@@ -45,48 +45,16 @@ const ERSCHLAFFT: Beule[] = [
   [[0.04, -0.6, -0.1], 0.13, [0.01, -0.035, 0.02]], // lose Haut unter dem Kinn
 ];
 
-/**
- * Die Muskelbewegungen der fünf Basisemotionen, geschätzt nach den „Action Units“ (AU) von Ekman und Friesen.
- * Lider, die sich öffnen oder verengen, kommen aus den alten Modellen dazu, siehe `AUSDRUCK` in `gesicht.ts`.
- */
-const MIMIK: Record<string, Beule[]> = {
-  mimik_freude: [
-    [[0.15, -0.345, 0.09], [0.075, 0.06], [0.034, 0.046, -0.024]], // AU 12: Mundwinkel nach oben und außen
-    [[0.21, -0.17, 0.1], 0.08, [0.008, 0.028, 0.024]], // AU 6: Wangen heben sich
-    [[0.09, -0.18, 0.15], 0.04, [0.009, 0.005, 0]], // Nasenflügel werden breiter
-  ],
-  mimik_trauer: [
-    [[0.06, 0.15, 0.16], [0.06, 0.07], [-0.008, 0.045, 0.004]], // AU 1: innere Brauen nach oben
-    [[0.25, 0.12, 0.05], [0.08, 0.05], [0, -0.014, 0]],
-    [[0.15, -0.35, 0.09], [0.06, 0.06], [0.004, -0.042, 0]], // AU 15: Mundwinkel nach unten
-    [[0, -0.46, 0.14], [0.08, 0.05], [0, 0.016, 0.01]], // AU 17: Kinn schiebt die Unterlippe hoch
-  ],
-  mimik_angst: [
-    [[0.06, 0.15, 0.16], [0.07, 0.07], [-0.012, 0.05, 0.004]], // AU 1 und 4: Brauen hoch und zusammen
-    [[0.22, 0.14, 0.07], [0.1, 0.05], [0, 0.026, 0]], // AU 2
-    [[0.15, -0.345, 0.09], [0.07, 0.06], [0.034, -0.012, -0.022]], // AU 20: Mund in die Breite
-    [[0, -0.4, 0.17], [0.13, 0.05], [0, -0.012, 0]],
-  ],
-  mimik_ekel: [
-    [[0.09, -0.17, 0.15], [0.05, 0.055], [0.014, 0.055, 0.012]], // AU 9: Nase rümpfen
-    [[0.05, 0.02, 0.14], [0.035, 0.05], [0, 0.012, 0.014]], // dabei wulstet sich die Haut am Nasenrücken
-    [[0.08, -0.325, 0.17], [0.06, 0.03], [0.004, 0.034, 0.008]], // AU 10: Oberlippe hoch
-    [[0.17, -0.2, 0.12], 0.06, [0, 0.034, 0.026]],
-    [[0.07, 0.13, 0.16], [0.09, 0.05], [-0.012, -0.036, 0.01]], // AU 4: Brauen herunter
-    [[0.15, -0.36, 0.09], 0.045, [0.004, -0.026, 0]],
-  ],
-  mimik_wut: [
-    [[0.06, 0.13, 0.16], [0.07, 0.05], [-0.018, -0.042, 0.012]], // AU 4: innere Brauen herunter und zusammen
-    [[0.27, 0.13, 0.04], [0.07, 0.05], [0, 0.016, 0]],
-    [[0.09, -0.18, 0.15], 0.04, [0.014, 0.008, 0]], // geblähte Nasenflügel
-    [[0.15, -0.35, 0.09], 0.05, [-0.006, -0.014, 0]],
-    [[0, -0.31, 0.19], [0.12, 0.022], [0, -0.01, -0.01]], // AU 23: Lippen fest aufeinander
-    [[0, -0.4, 0.18], [0.12, 0.025], [0, 0.014, -0.01]],
-  ],
-};
+/** Muskelbewegungen und Zähne aus Scans echter Gesichter, erzeugt von `tools/mimik_uebertragen.py`. */
+export interface MimikAngabe {
+  morphs: Partial<Record<Koerperteil | "zaehne", MorphAngabe[]>>;
+  zaehne: { punkte: number; indizes: number; position: number; index: number };
+}
 
-/** Zwischen den Lippen: Höhe der Linie, halbe Breite der Öffnung, Weg der Ober- und der Unterlippe und Tiefe der Mundhöhle. */
-const SPALT = { hoehe: -0.355, breite: 0.13, oben: 0.012, unten: 0.034, tief: 0.09 };
+/** Zwischen den Lippen: Höhe der Linie, halbe Breite der Rinne und wie weit ihr Grund bei offenem Mund nach hinten rückt. */
+const SPALT = { hoehe: -0.355, breite: 0.13, tief: 0.2 };
+/** So weit stehen die Zähne bei geschlossenem Mund hinter ihrem Platz. */
+const ZURUECK = 0.08;
 
 /** Weicher Übergang von 0 bei `von` auf 1 bei `bis`. */
 function weich(von: number, bis: number, x: number): number {
@@ -108,45 +76,73 @@ export class Netz {
   private readonly glatt: Float32Array;
   private readonly punkte: Float32Array;
   private readonly morphs = new Map<string, Morph>();
-  /** Die Mitte der Oberlippe, dort wo sie auf der Unterlippe liegt. */
-  private readonly lippe: number;
+  /** Punkte des Kopfes, danach kommen die der Zähne. */
+  private readonly ohneZaehne: number;
+  /** Ab hier stehen im Index die Dreiecke der Zähne. */
+  readonly zahnanfang: number;
+  /** Weg der Lippenmitte je Morphziel. Die Zähne gehen ihn mit, sonst stünden sie bei verschobenem Mund daneben. */
+  private readonly lippenweg = new Map<string, number[]>();
 
-  constructor(readonly teil: Koerperteil, a: TeilAngabe, daten: ArrayBuffer) {
+  constructor(readonly teil: Koerperteil, a: TeilAngabe, daten: ArrayBuffer, mimik: MimikAngabe, mimikdaten: ArrayBuffer) {
     this.basis = new Float32Array(daten, a.position, a.punkte * 3);
     this.eckpunkt = new Uint16Array(daten, a.eckpunkt, a.ecken);
     this.grundnormalen = new Float32Array(daten, a.normale, a.ecken * 3);
+    this.ohneZaehne = a.punkte;
     let index = new Uint16Array(daten, a.index, a.indizes);
-    this.dreiecke = Uint32Array.from(index, (e) => this.eckpunkt[e]);
-    this.punkte = this.basis.slice();
-    this.glatt = new Float32Array(a.punkte * 3);
-    this.glattGrund = new Float32Array(a.punkte * 3);
-    this.glatteNormalen(this.basis, this.glattGrund);
-    if (teil === "face") index = Uint16Array.from([...index, ...this.mundgrund(index)]);
-    for (const m of a.morphs) {
-      this.morphs.set(m.name, {
-        punkte: new Uint16Array(daten, m.punkte, m.anzahl),
-        deltas: new Int16Array(daten, m.deltas, m.anzahl * 3),
-        skala: m.skala,
-      });
+    let uv = new Float32Array(daten, a.uv, a.ecken * 2);
+    const lippe = this.naechster(0, -0.356, 0.166);
+    if (teil === "face") {
+      this.dreiecke = Uint32Array.from(index, (e) => this.eckpunkt[e]);
+      this.glattGrund = new Float32Array(a.punkte * 3);
+      this.glatteNormalen(this.basis, this.glattGrund);
+      const grund = this.mundgrund(index);
+      const z = mimik.zaehne;
+      const zahnindex = new Uint16Array(mimikdaten, z.index, z.indizes);
+      index = Uint16Array.from([...index, ...grund, ...zahnindex.map((i) => i + a.ecken)]);
+      this.basis = Float32Array.from([...this.basis, ...new Float32Array(mimikdaten, z.position, z.punkte * 3)]);
+      this.eckpunkt = Uint16Array.from([...this.eckpunkt, ...Array.from({ length: z.punkte }, (_, i) => a.punkte + i)]);
+      this.grundnormalen = Float32Array.from([...this.grundnormalen, ...new Float32Array(z.punkte * 3)]);
+      const ort = 2 * this.eckpunkt.indexOf(lippe);
+      uv = Float32Array.from([...uv, ...Array.from({ length: 2 * z.punkte }, (_, i) => uv[ort + (i % 2)])]);
     }
+    this.dreiecke = Uint32Array.from(index, (e) => this.eckpunkt[e]);
+    this.zahnanfang = index.length - (teil === "face" ? mimik.zaehne.indizes : 0);
+    this.punkte = this.basis.slice();
+    this.glatt = new Float32Array(this.basis.length);
+    this.glattGrund = new Float32Array(this.basis.length);
+    this.glatteNormalen(this.basis, this.glattGrund);
+    // Der Grund des Mundes und die Zähne haben keine eigenen Normalen in der Datei.
+    for (let e = a.ecken; e < this.eckpunkt.length; e++) {
+      this.grundnormalen.set(this.glattGrund.subarray(3 * this.eckpunkt[e], 3 * this.eckpunkt[e] + 3), 3 * e);
+    }
+    const lies = (m: MorphAngabe, von: ArrayBuffer): Morph => ({
+      punkte: new Uint16Array(von, m.punkte, m.anzahl), deltas: new Int16Array(von, m.deltas, m.anzahl * 3), skala: m.skala });
+    for (const m of a.morphs) this.morphs.set(m.name, lies(m, daten));
     if (teil === "face") {
       this.morphs.set("gesicht_breit", this.breiteres());
       // Für das Erschlaffen im Alter haben die alten Modelle auch keines.
       this.morphs.set("gesicht_alt", this.beulen(ERSCHLAFFT));
     }
-    this.lippe = teil === "face" ? this.naechster(0, -0.356, 0.166) : 0;
-    if (teil === "face") this.morphs.set("mund_offen", this.oeffnung());
-    // Die Wimpern sitzen am Lidrand und müssen dieselben Wege gehen.
-    if (teil === "face" || teil === "lashes") for (const [name, liste] of Object.entries(MIMIK)) this.morphs.set(name, this.beulen(liste));
+    if (teil === "face") {
+      for (const [name, m] of this.morphs) {
+        const i = 3 * m.punkte.indexOf(lippe);
+        if (i >= 0) this.lippenweg.set(name, Array.from(m.deltas.subarray(i, i + 3), (d) => d * m.skala));
+      }
+      this.morphs.set("mund_offen", this.mundtiefe());
+    }
+    for (const m of mimik.morphs[teil] ?? []) this.morphs.set(m.name, lies(m, mimikdaten));
+    if (teil === "face") {
+      for (const m of mimik.morphs.zaehne!) this.morphs.set(`${m.name} zaehne`, (({ punkte, ...rest }) => ({ ...rest, punkte: punkte.map((i) => i + a.punkte) }))(lies(m, mimikdaten)));
+    }
 
     const g = this.geometrie;
     g.setIndex(new BufferAttribute(index, 1));
-    g.setAttribute("position", new BufferAttribute(new Float32Array(a.ecken * 3), 3));
-    g.setAttribute("normal", new BufferAttribute(new Float32Array(a.ecken * 3), 3));
-    g.setAttribute("uv", new BufferAttribute(new Float32Array(daten, a.uv, a.ecken * 2), 2));
+    g.setAttribute("position", new BufferAttribute(new Float32Array(this.eckpunkt.length * 3), 3));
+    g.setAttribute("normal", new BufferAttribute(new Float32Array(this.eckpunkt.length * 3), 3));
+    g.setAttribute("uv", new BufferAttribute(uv, 2));
     // Wie bei der Aufnahme des KI-Bildes, siehe Gesichtsszene.projiziere(). 0 gehört zum neuen, 1 zum vorigen.
     for (const n of ["kiPunkt0", "kiPunkt1", "kiNormale0", "kiNormale1"]) {
-      g.setAttribute(n, new BufferAttribute(new Float32Array(a.ecken * 3), 3));
+      g.setAttribute(n, new BufferAttribute(new Float32Array(this.eckpunkt.length * 3), 3));
     }
     g.setAttribute("hals", new BufferAttribute(Float32Array.from([...this.eckpunkt].flatMap((e) => this.hals(e))), 2));
     g.setAttribute("mund", new BufferAttribute(Float32Array.from(this.eckpunkt, (e) => this.mundhoehle(e)), 1));
@@ -220,9 +216,10 @@ export class Netz {
     return dreiecke;
   }
 
-  /** 1 an den Punkten der Rinne zwischen den Lippen, 0 auf ihnen und überall sonst. */
+  /** 1 an den Punkten der Rinne zwischen den Lippen, 2 an den Zähnen, 0 überall sonst. */
   private mundhoehle(punkt: number): number {
     if (this.teil !== "face") return 0;
+    if (punkt >= this.ohneZaehne) return 2;
     const [x, y, z] = this.basis.subarray(3 * punkt, 3 * punkt + 3);
     if (z < 0 || Math.abs(x) > SPALT.breite || Math.abs(y - SPALT.hoehe) > 0.025) return 0;
     return weich(0, 0.03, 0.165 - 3.7 * x * x - z); // hinter der Stelle, an der die Lippen aufeinander liegen
@@ -237,27 +234,12 @@ export class Netz {
     return bester;
   }
 
-  /** Höhe der Oberlippe über dem Mund, so wie das Netz jetzt verformt ist. */
-  get lippenhoehe(): number {
-    return this.punkte[3 * this.lippe + 1];
-  }
-
-  /** Die Lippen der alten Modelle sind geschlossen, zwischen ihnen liegt nur eine flache Rinne. Hier gehen sie auseinander. */
-  private oeffnung(): Morph {
-    const punkte = Uint16Array.from({ length: this.basis.length / 3 }, (_, i) => i);
-    const deltas = new Int16Array(this.basis.length);
-    for (const i of punkte) {
-      const [x, y, z] = this.basis.subarray(3 * i, 3 * i + 3);
-      const weit = Math.sqrt(Math.max(0, 1 - (x / SPALT.breite) ** 2)) * weich(-0.1, 0.05, z);
-      const ab = y - SPALT.hoehe;
-      // Die Lippen liegen etwas übereinander. In der Rinne zeigt die Unterlippe nach oben und die Oberlippe nach unten.
-      const oben = Math.abs(ab) < 0.01 ? this.glattGrund[3 * i + 1] < 0 : ab > 0;
-      const weg = oben ? SPALT.oben * Math.exp(-((ab / 0.06) ** 2)) : -SPALT.unten * Math.exp(-((ab / 0.2) ** 2));
-      deltas[3 * i + 1] = Math.round((32767 / BEULE) * weit * weg);
-      // Der Grund der Rinne liegt hinter den Lippen und rückt nach hinten, so wird daraus eine dunkle Mundhöhle.
-      deltas[3 * i + 2] = Math.round((-32767 / BEULE) * SPALT.tief * weit * weich(0.6, 1, this.mundhoehle(i)));
-    }
-    return { punkte, deltas, skala: BEULE / 32767 };
+  /** Zwischen den Lippen der alten Modelle liegt nur eine flache Rinne. Ihr Grund rückt hinter die Zähne, so wird daraus eine Mundhöhle. */
+  private mundtiefe(): Morph {
+    const punkte = Uint16Array.from({ length: this.ohneZaehne }, (_, i) => i).filter((i) => this.mundhoehle(i) > 0);
+    const deltas = new Int16Array(3 * punkte.length);
+    punkte.forEach((p, i) => (deltas[3 * i + 2] = -32767 * weich(0.6, 1, this.mundhoehle(p))));
+    return { punkte, deltas, skala: SPALT.tief / 32767 };
   }
 
   /** Namen der Morphziele, die mindestens eine dieser Ecken weiter als `weite` bewegen. */
@@ -270,10 +252,8 @@ export class Netz {
   verforme(gewichte: Map<string, number>): void {
     const p = this.punkte;
     p.set(this.basis);
-    for (const [name, gewicht] of gewichte) {
-      const [, ganz, seite] = SEITE.exec(name) ?? [];
-      const m = this.morphs.get(zielname(this.teil, ganz ?? name));
-      if (!m) continue;
+    const wende = (m: Morph | undefined, gewicht: number, seite?: string) => {
+      if (!m) return;
       const richtung = seite === "links" ? -1 : 1;
       for (let i = 0; i < m.punkte.length; i++) {
         const o = m.punkte[i] * 3;
@@ -282,7 +262,18 @@ export class Netz {
         p[o + 1] += m.deltas[3 * i + 1] * s;
         p[o + 2] += m.deltas[3 * i + 2] * s;
       }
+    };
+    const lippe = [0, 0, 0];
+    for (const [name, gewicht] of gewichte) {
+      const [, ganz, seite] = SEITE.exec(name) ?? [];
+      // Der Grund des Mundes muss hinter den Zähnen sein, sobald sie zu sehen sind.
+      wende(this.morphs.get(zielname(this.teil, ganz ?? name)), name === "mund_offen" ? weich(0, 0.15, gewicht) : gewicht, seite);
+      wende(this.morphs.get(`${name} zaehne`), gewicht);
+      this.lippenweg.get(name)?.forEach((d, k) => (lippe[k] += d * gewicht)); // Zähne stehen auch bei Asymmetrie gerade
     }
+    // Hinter geschlossenen Lippen rücken die Zähne zurück, damit sie auch bei dünnen Lippen nirgends herausschauen.
+    lippe[2] -= ZURUECK * (1 - weich(0, 0.1, gewichte.get("mund_offen") ?? 0));
+    for (let i = 3 * this.ohneZaehne; i < p.length; i++) p[i] += lippe[i % 3];
     this.glatteNormalen(p, this.glatt);
 
     const position = this.geometrie.getAttribute("position") as BufferAttribute;
@@ -358,6 +349,8 @@ export function merkeForm(g: BufferGeometry): void {
 
 export type Netze = Record<Koerperteil, Netz>;
 
-export function baueNetze(angaben: Record<Koerperteil, TeilAngabe>, daten: ArrayBuffer): Netze {
-  return Object.fromEntries(KOERPER.map((t) => [t, new Netz(t, angaben[t], daten)])) as Netze;
+export function baueNetze(
+  angaben: Record<Koerperteil, TeilAngabe>, daten: ArrayBuffer, mimik: MimikAngabe, mimikdaten: ArrayBuffer,
+): Netze {
+  return Object.fromEntries(KOERPER.map((t) => [t, new Netz(t, angaben[t], daten, mimik, mimikdaten)])) as Netze;
 }

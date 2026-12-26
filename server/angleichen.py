@@ -147,15 +147,18 @@ def ueblicher_mund(bilder: list[Image.Image], punkte: np.ndarray, laecheln: floa
 def mund(ki: Image.Image, punkte_ki: np.ndarray, punkte: np.ndarray, spalt: float = 0.4) -> Image.Image:
     """Setzt die Lippen des KI-Bilds auf die des Renderings.
 
-    Ist der Mund dort geschlossen, wird ein geöffneter enger, aber nicht umgestülpt. Sonst öffnet er sich genauso weit.
+    Ist der Mund dort geschlossen, wird ein geöffneter enger, aber nicht umgestülpt. Sonst öffnet er sich genauso weit, wenn das KI-Bild ihn offen zeigt.
     """
     if frontal(punkte) < -0.1:  # im Profil sind die Landmarken der abgewandten Seite nur geraten
         return ki
     ziel = punkte.copy()
     mitte = (punkte[INNEN_OBEN] + punkte[INNEN_UNTEN]) / 2
     offen = np.maximum(np.linalg.norm(punkte[INNEN_UNTEN] - punkte[INNEN_OBEN], axis=1) - 0.01 * np.ptp(punkte[SCHLAEFEN, 0]), 0)
+    ki_offen = np.linalg.norm(punkte_ki[INNEN_UNTEN] - punkte_ki[INNEN_OBEN], axis=1)
     halb = (punkte_ki[INNEN_UNTEN] - punkte_ki[INNEN_OBEN]) * spalt / 2
-    halb = np.where(offen[:, None] > np.linalg.norm(2 * halb, axis=1)[:, None], (punkte[INNEN_UNTEN] - punkte[INNEN_OBEN]) / 2, halb)
+    # Geschlossen gemalte Lippen ließen sich nur aufreißen, dahinter ist keine Mundhöhle.
+    weit = np.minimum(offen, 3 * ki_offen) / np.maximum(offen, 1e-6)
+    halb = np.where((offen > spalt * ki_offen)[:, None], (punkte[INNEN_UNTEN] - punkte[INNEN_OBEN]) / 2 * weit[:, None], halb)
     ziel[INNEN_OBEN], ziel[INNEN_UNTEN] = mitte - halb, mitte + halb
     return verzerre([ki], punkte_ki[LIPPEN], ziel[LIPPEN], punkte_ki[FEST])[0]
 

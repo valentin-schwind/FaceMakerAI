@@ -59,11 +59,11 @@ STUFEN = {
     "originSouthAsian": ["", "South Asian Indian"],
     # Neutral steht wie bisher am Ende des Satzes, alles andere gleich hinter der Person.
     "expression": [
-        "furious angry expression, frowning with lowered eyebrows and pressed lips",
-        "extremely disgusted grimace, scrunched up wrinkled nose, sneering raised upper lip, squinting eyes",
-        "terrified fearful expression, wide open eyes, raised eyebrows and parted lips",
-        "very sad expression, raised inner eyebrows and downturned mouth, about to cry",
-        "", "big happy smile showing upper teeth, raised cheeks and smiling eyes"],
+        "angry glare, furrowed lowered eyebrows with frown lines between them, tense eyelids, pressed lips",
+        "disgusted by a bad smell, scrunched up wrinkled nose, sneering raised upper lip, squinting eyes",
+        "scared worried expression, raised eyebrows and slightly parted lips",
+        "sad expression, raised inner eyebrows, heavy eyelids and downturned mouth",
+        "", "genuine warm smile showing upper teeth, raised cheeks, smiling eyes with crow's feet"],
 }
 STANDARDALTER = 1 / 6
 STANDARD = {"faceAge": STANDARDALTER, "eyeColor": 1 / 6, "beardShape": 1.0, "expression": 0.8}  # sonst die Mitte oder bei Merkmalen null
@@ -101,7 +101,6 @@ class Einstellungen:
     staerke_gekaemmt: float = 0.5  # höchstens so viel Freiheit an den Seiten von zurückgekämmtem Haar
     staerke_extrem: float = 0.62  # höchstens so viel Freiheit bei einer Form ganz am Ende der Regler
     staerke_langer_bart: float = 0.58  # ebenso beim längsten Bart, sonst malt das Modell nur einen kurzen
-    staerke_ekel: float = 0.6  # ebenso bei Ekel, sonst bleibt von der gerümpften Nase wenig
     # Danach zeichnet das Modell das Bild von vorn noch einmal leicht nach. Erst dabei entstehen Poren und einzelne Haare,
     # und Sommersprossen, Muttermale und Narbe wachsen in die Haut ein.
     feinschliff: float = 0.35
@@ -113,7 +112,9 @@ class Einstellungen:
     text_lockig: float = 0.7
     text_langer_bart: float = 0.7
     text_schnurrbart: float = 0.8
-    text_ausdruck: float = 0.6  # so stark hebt sich der Ausdruck im Text von einem neutralen Gesicht ab
+    # So stark hebt sich der Ausdruck im Text je Stufe von einem neutralen Gesicht ab. Wut und Ekel malt das Modell sonst nur
+    # als schlechte Laune, bei den anderen wirkt mehr übertrieben.
+    text_ausdruck: tuple[float, ...] = (0.8, 0.85, 0.35, 0.35, 0.35, 0.35)
     schnurrbart: float = 0.75  # so deckend liegt er vor dem zweiten Durchgang auf dem Bild
     text_betont: tuple[float, float] = (0.5, 0.6)  # mit etwa 60 und mit 80 Jahren
     falten_tief: float = 2.2  # um so viel kräftiger zeigt das Startbild die Falten mit 80 Jahren
@@ -382,8 +383,9 @@ class Bildmodell:
             worte, ganzes = (a + e.text_schnurrbart * schnurr * (a - o) for a, o in zip((worte, ganzes), ohne))
         ausdruck = staerke_ausdruck(werte)
         if ausdruck > 0:
+            betonung = float(np.interp(werte["expression"], np.linspace(0, 1, len(e.text_ausdruck)), e.text_ausdruck))
             neutral = self._textvektor({**werte, "faceAge": im_text, "expression": STANDARD["expression"]})
-            worte, ganzes = (a + e.text_ausdruck * ausdruck * (a - n) for a, n in zip((worte, ganzes), neutral))
+            worte, ganzes = (a + betonung * ausdruck * (a - n) for a, n in zip((worte, ganzes), neutral))
         extrem = anteil_extrem(werte)
 
         def vorgaben(tiefe: Image.Image, linien: Image.Image) -> list[Image.Image]:
@@ -411,7 +413,6 @@ class Bildmodell:
         staerke = float(np.interp(alt, (0, 0.6, 1), e.staerke_seite if seite else e.staerke))
         staerke = min(staerke, zwischen((staerke, e.staerke_extrem), extrem))
         staerke = min(staerke, zwischen((staerke, e.staerke_langer_bart), max(lang, 0.7 * schnurr)))
-        staerke = min(staerke, zwischen((staerke, e.staerke_ekel), ekel(werte)))
         if seite and gekaemmt is not None:  # sonst wird aus zurückgekämmtem Haar eine Glatze
             staerke = min(staerke, e.staerke_gekaemmt)
         ki = male(start, staerke, e.schritte_seite if seite else e.schritte, vorgaben(tiefe, linien))

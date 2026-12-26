@@ -137,12 +137,14 @@ Ein Regler führt durch die fünf Basisemotionen: Wut, Ekel, Angst, Trauer, neut
 neutral, dazwischen gibt es also jedes leichte Lächeln und jeden etwas traurigen Blick. Wut, Ekel und Angst erreicht man nur
 über die Nachbarstufen, zwei Emotionen zugleich lassen sich nicht frei mischen.
 
-Das alte Modell hat dafür keine Formen. Die Muskelbewegungen (`MIMIK` in `web/src/modelle.ts`) sind nach den „Action Units“ von
-Ekman und Friesen geschätzt, nicht an echten Gesichtern gemessen. Der Mund ließ sich nicht öffnen, jetzt gehen die Lippen
-auseinander, und der Shader malt Mundhöhle und obere Zähne. In der GLB-Datei fehlen sie, dort hat die Mundhöhle die Farbe der
-Lippen. Das Bildmodell übernimmt den Ausdruck aus Form und Text. Die Falten der gerümpften Nase glättet es weg, der Server
-überträgt sie deshalb vom Rendering (`nasenfalten` in `server/angleichen.py`). Vor einer Studie sollten Betrachter prüfen, ob sie
-die Emotionen richtig erkennen.
+Das alte Modell hat dafür keine Formen. Die Muskelbewegungen und die Zähne stammen aus dem
+[ICT Face Model Light](https://github.com/ICT-VGL/ICT-FaceKit) (MIT-Lizenz), das auf Scans echter Gesichter beruht.
+`tools/mimik_uebertragen.py` überträgt sie auf unser Netz, dort steht auch, aus welchen „Action Units“ (Ekman und Friesen) sich
+jede Emotion zusammensetzt. Diese Mischung ist nach Augenschein gewählt. Vor einer Studie sollten Betrachter prüfen, ob sie die
+Emotionen richtig erkennen. Bei Freude und Angst geht der Mund auf, bei den anderen bleibt er geschlossen.
+
+Das Bildmodell übernimmt den Ausdruck aus Form und Text. Die Falten der gerümpften Nase glättet es weg, der Server überträgt sie
+deshalb vom Rendering (`nasenfalten` in `server/angleichen.py`).
 
 ### Unterschiede zum alten FaceMaker
 
