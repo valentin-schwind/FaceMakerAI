@@ -36,10 +36,10 @@ AUSDRUCK = {
     # AU 1, 4, 15 und 17, der Blick senkt sich etwas.
     "mimik_trauer": {"browInnerUp": 1.1, "browDown": 0.4, "mouthFrown": 0.7, "mouthShrugLower": 0.3, "eyeBlink": 0.2, "eyeSquint": 0.25, "cheekSquint": 0.15},
     # AU 1, 2, 4, 5, 20 und 26
-    "mimik_angst": {"browInnerUp": 0.95, "browOuterUp": 0.45, "browDown": 0.35, "eyeWide": 0.2, "mouthStretch": 0.5, "mouthFrown": 0.12},
+    "mimik_angst": {"browInnerUp": 1.25, "browOuterUp": 0.5, "browDown": 0.4, "eyeWide": 0.35, "mouthStretch": 0.5, "mouthFrown": 0.12},
     "offen_angst": {"jawOpen": 0.13, "mouthLowerDown": 0.35},
     # AU 4, 6, 7, 9 und 17. Der Mund bleibt zu, offen malt ihn das Bildmodell bei Ekel falsch.
-    "mimik_ekel": {"noseSneer": 1.25, "browDown": 0.75, "eyeSquint": 0.9, "cheekSquint": 0.8, "eyeBlink": 0.08, "mouthFrown": 0.55, "mouthShrugLower": 0.5, "mouthClose": 0.14},
+    "mimik_ekel": {"noseSneer": 1.25, "browDown": 0.5, "eyeSquint": 0.65, "cheekSquint": 0.8, "eyeBlink": 0.08, "mouthFrown": 0.55, "mouthShrugLower": 0.5, "mouthClose": 0.14},
     # AU 4, 5, 7 und 24
     "mimik_wut": {"browDown": 1.7, "eyeSquint": 0.75, "eyeWide": 0.1, "noseSneer": 0.5, "mouthPress": 1.0, "mouthFrown": 0.4, "mouthShrugLower": 0.3, "mouthRollLower": 0.08},
 }

@@ -510,7 +510,8 @@ def freistellen(
         if anliegend is not None:
             innen[(kern > 0) & (anliegend > 0.3)] = 1
     if stoff is not None:
-        innen[cv2.erode(stoff, scheibe(2), borderValue=1) > 0.5] = 1
+        # Auch wo einzelne Haarspitzen auf ihm liegen, sonst entsteht an der Schulter ein Loch.
+        innen[cv2.erode(cv2.morphologyEx(stoff, cv2.MORPH_CLOSE, scheibe(12)), scheibe(2), borderValue=1) > 0.5] = 1
     band = cv2.dilate(kopf, scheibe(8))
     if haare is not None:
         band = np.maximum(band, cv2.dilate((haare > 0.5).astype(np.uint8), scheibe(45)))

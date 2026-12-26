@@ -59,8 +59,10 @@ Anmeldung gibt es nicht.
 ### Wie das KI-Gesicht entsteht
 
 Die Seite schickt das gerenderte Gesicht und seine Tiefenkarte an den Server. Stable Diffusion XL (RealVisXL Lightning)
-macht daraus in sechs Schritten ein Foto von 896 × 1120 Punkten und zeichnet das Bild von vorn danach in drei Schritten
-noch einmal leicht nach. Erst dabei entstehen Poren und einzelne Haare. Die Tiefenkarte hält die Kopfform fest, die Kanten
+macht daraus in sechs Schritten ein Foto. Von vorn entsteht es zuerst mit 640 × 800 Punkten, denn in voller Größe hält sich das
+Modell zu eng an die glatte Haut des Renderings, und das Gesicht wirkt wie Plastik. Danach zeichnet es das Bild in drei Schritten
+mit 896 × 1120 Punkten noch einmal leicht nach. Erst dabei entstehen Poren und einzelne Haare. Offenes Haar beginnt zwei
+Schritte später als das Gesicht, sonst wird die Frisur schmaler als eingestellt. Die Tiefenkarte hält die Kopfform fest, die Kanten
 des Renderings Mund, Brauen und Lider. Alle Merkmale stehen zusätzlich in einem Satz. Zwischen zwei Stufen eines Reglers
 werden die Textvektoren gemischt, so ändert sich das Bild stufenlos (`beschreibungen` in `server/bildmodell.py`). Nahe den
 Enden der Formregler darf sich das Bild weniger vom Rendering lösen, sonst zieht das Modell ungewöhnliche Formen zum
