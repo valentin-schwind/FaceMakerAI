@@ -19,9 +19,9 @@ describe("Regler", () => {
       "hairLength", "hairWaves", "hairStrands", "hairVolume",
       "faceAge", "skinFreckles", "skinMoles", "skinScar", "faceAsymmetry", "hairGrey",
       "beardLength", "beardDensity", "beardShape", "originAfrican", "originEastAsian", "originSouthAsian", "hairCoils",
-      "hairBangs", "hairParting", "eyebrowsLength",
+      "hairBangs", "hairParting", "eyebrowsLength", "expression",
     ]);
-    expect(new Set(REGLER.map((r) => r.name)).size).toBe(57);
+    expect(new Set(REGLER.map((r) => r.name)).size).toBe(58);
   });
 
   it("stehen alle einmal im Bedienfeld und in der Hilfe, in ihrer Gruppe", () => {
@@ -75,6 +75,15 @@ describe("Regler", () => {
     expect(alle).toBeCloseTo(breiten.reduce((a, b) => a + b) / breiten.length);
   });
 
+  it("führen den Ausdruck ohne Sprung von Trauer über neutral zur Freude", () => {
+    const form = (expression: number, name: string) => gewichte({ ...standardwerte(), expression }).get(name) ?? 0;
+    expect(form(0.6, "mimik_trauer")).toBeCloseTo(1);
+    expect(form(0.7, "mimik_trauer")).toBeCloseTo(0.5);
+    expect(form(0.9, "mimik_freude")).toBeCloseTo(0.5);
+    expect(form(1, "mimik_freude")).toBeCloseTo(1);
+    expect(form(1, "mimik_trauer")).toBe(0);
+  });
+
   it("überschreiten zusammen keine Form", () => {
     const w = Object.fromEntries(REGLER.map((r) => [r.name, 1]));
     for (const [name, wert] of gewichte(w)) expect(wert, name).toBeLessThanOrEqual(1);
@@ -117,7 +126,7 @@ describe("Speichern", () => {
 
   it("liest alte Links, was damals fehlte, steht auf Standard", () => {
     const w = zufallswerte();
-    for (const anzahl of [37, 39, 41]) {
+    for (const anzahl of [37, 39, 41, 53, 57]) {
       const zurueck = ausLink(alsLink(w).slice(0, 2 * anzahl))!;
       REGLER.forEach((r, i) => expect(zurueck[r.name], r.name).toBeCloseTo(i < anzahl ? w[r.name] : r.standard, 3));
     }
@@ -157,6 +166,25 @@ describe("Netz", () => {
     }
     expect(links).toBeGreaterThan(0.04);
     expect(rechts).toBe(0);
+  });
+
+  it("hebt bei Freude die Mundwinkel und senkt sie bei Trauer", () => {
+    const winkel = (expression: number) => {
+      netze.face.verforme(new Map());
+      const vorher = position();
+      netze.face.verforme(gewichte({ ...standardwerte(), faceGender: 0, expression }));
+      const nachher = position();
+      let [summe, zahl] = [0, 0];
+      for (let i = 0; i < vorher.length; i += 3) {
+        if (Math.abs(Math.abs(vorher[i]) - 0.15) > 0.02 || Math.abs(vorher[i + 1] + 0.345) > 0.02) continue;
+        summe += nachher[i + 1] - vorher[i + 1];
+        zahl++;
+      }
+      return summe / zahl;
+    };
+    expect(winkel(1)).toBeGreaterThan(0.02);
+    expect(winkel(0.8)).toBe(0);
+    expect(winkel(0.6)).toBeLessThan(-0.02);
   });
 
   it("hat nach jeder Verformung gültige Normalen", () => {

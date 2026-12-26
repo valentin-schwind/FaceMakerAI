@@ -30,9 +30,13 @@ interface Morph {
 }
 
 /** Größte Verbreiterung des Kopfes je Seite, wenn `gesicht_breit` ganz wirkt. */
-const ALT = 0.1;
-/** Mitte, Radius und Weg der Stellen, die mit 80 Jahren erschlafft sind. */
-const ERSCHLAFFT: [number[], number, number[]][] = [
+const BREITER = 0.03;
+/** Größter Weg, den eine Beule in eine Richtung haben kann. */
+const BEULE = 0.1;
+/** Mitte, Radius (oder je einer für Breite und Höhe) und Weg einer weichen Beule. Sie liegt auf beiden Seiten gleich. */
+type Beule = [mitte: number[], radius: number | [number, number], weg: number[]];
+/** Was mit 80 Jahren erschlafft ist. */
+const ERSCHLAFFT: Beule[] = [
   [[0.24, -0.45, 0], 0.1, [0.022, -0.045, 0.018]], // Hängebäckchen am Kiefer
   [[0.13, -0.55, 0.08], 0.05, [0, 0.014, -0.012]], // Einschnitt daneben am Kinn
   [[0.17, -0.25, 0.1], 0.06, [0, -0.012, 0.02]], // Wulst über der Falte von der Nase zum Mund
@@ -40,7 +44,45 @@ const ERSCHLAFFT: [number[], number, number[]][] = [
   [[0.38, 0.22, -0.15], 0.1, [-0.014, 0, -0.012]], // eingefallene Schläfe
   [[0.04, -0.6, -0.1], 0.13, [0.01, -0.035, 0.02]], // lose Haut unter dem Kinn
 ];
-const BREITER = 0.03;
+
+/**
+ * Die Muskelbewegungen der fünf Basisemotionen, geschätzt nach den „Action Units“ (AU) von Ekman und Friesen.
+ * Lider, die sich öffnen oder verengen, kommen aus den alten Modellen dazu, siehe `AUSDRUCK` in `gesicht.ts`.
+ */
+const MIMIK: Record<string, Beule[]> = {
+  mimik_freude: [
+    [[0.15, -0.345, 0.09], [0.075, 0.06], [0.034, 0.046, -0.024]], // AU 12: Mundwinkel nach oben und außen
+    [[0.21, -0.17, 0.1], 0.08, [0.008, 0.028, 0.024]], // AU 6: Wangen heben sich
+    [[0.09, -0.18, 0.15], 0.04, [0.009, 0.005, 0]], // Nasenflügel werden breiter
+  ],
+  mimik_trauer: [
+    [[0.06, 0.15, 0.16], [0.06, 0.07], [-0.008, 0.045, 0.004]], // AU 1: innere Brauen nach oben
+    [[0.25, 0.12, 0.05], [0.08, 0.05], [0, -0.014, 0]],
+    [[0.15, -0.35, 0.09], [0.06, 0.06], [0.004, -0.042, 0]], // AU 15: Mundwinkel nach unten
+    [[0, -0.46, 0.14], [0.08, 0.05], [0, 0.016, 0.01]], // AU 17: Kinn schiebt die Unterlippe hoch
+  ],
+  mimik_angst: [
+    [[0.06, 0.15, 0.16], [0.07, 0.07], [-0.012, 0.05, 0.004]], // AU 1 und 4: Brauen hoch und zusammen
+    [[0.22, 0.14, 0.07], [0.1, 0.05], [0, 0.026, 0]], // AU 2
+    [[0.15, -0.345, 0.09], [0.07, 0.06], [0.034, -0.012, -0.022]], // AU 20: Mund in die Breite
+    [[0, -0.4, 0.17], [0.13, 0.05], [0, -0.012, 0]],
+  ],
+  mimik_ekel: [
+    [[0.09, -0.17, 0.15], [0.045, 0.05], [0.008, 0.034, 0.006]], // AU 9: Nase rümpfen
+    [[0.07, -0.3, 0.18], [0.07, 0.035], [0.004, 0.03, 0.008]], // AU 10: Oberlippe hoch
+    [[0.16, -0.2, 0.12], 0.06, [0, 0.026, 0.016]],
+    [[0.07, 0.13, 0.16], [0.08, 0.05], [-0.01, -0.03, 0.006]], // AU 4: Brauen herunter
+    [[0.15, -0.36, 0.09], 0.05, [0, -0.018, 0]],
+  ],
+  mimik_wut: [
+    [[0.06, 0.13, 0.16], [0.07, 0.05], [-0.018, -0.042, 0.012]], // AU 4: innere Brauen herunter und zusammen
+    [[0.27, 0.13, 0.04], [0.07, 0.05], [0, 0.016, 0]],
+    [[0.09, -0.18, 0.15], 0.04, [0.014, 0.008, 0]], // geblähte Nasenflügel
+    [[0.15, -0.35, 0.09], 0.05, [-0.006, -0.014, 0]],
+    [[0, -0.31, 0.19], [0.12, 0.022], [0, -0.01, -0.01]], // AU 23: Lippen fest aufeinander
+    [[0, -0.4, 0.18], [0.12, 0.025], [0, 0.014, -0.01]],
+  ],
+};
 
 /** Weicher Übergang von 0 bei `von` auf 1 bei `bis`. */
 function weich(von: number, bis: number, x: number): number {
@@ -82,8 +124,11 @@ export class Netz {
     }
     if (teil === "face") {
       this.morphs.set("gesicht_breit", this.breiteres());
-      this.morphs.set("gesicht_alt", this.erschlafftes());
+      // Für das Erschlaffen im Alter haben die alten Modelle auch keines.
+      this.morphs.set("gesicht_alt", this.beulen(ERSCHLAFFT));
     }
+    // Die Wimpern sitzen am Lidrand und müssen dieselben Wege gehen.
+    if (teil === "face" || teil === "lashes") for (const [name, liste] of Object.entries(MIMIK)) this.morphs.set(name, this.beulen(liste));
 
     const g = this.geometrie;
     g.setIndex(new BufferAttribute(index, 1));
@@ -124,21 +169,21 @@ export class Netz {
     return { punkte, deltas, skala: BREITER / 32767 };
   }
 
-  /** Auch für das Erschlaffen im Alter haben die alten Modelle kein Ziel. Jede Zeile ist eine weiche Beule, auf beiden Seiten gleich. */
-  private erschlafftes(): Morph {
+  private beulen(liste: Beule[]): Morph {
     const punkte = Uint16Array.from({ length: this.basis.length / 3 }, (_, i) => i);
     const deltas = new Int16Array(this.basis.length);
     for (const i of punkte) {
       const [x, y, z] = this.basis.subarray(3 * i, 3 * i + 3);
-      for (const [[mx, my, mz], radius, weg] of ERSCHLAFFT) {
-        const d = ((Math.abs(x) - mx) ** 2 + (y - my) ** 2 + (0.6 * (z - mz)) ** 2) / radius ** 2;
+      for (const [[mx, my, mz], radius, weg] of liste) {
+        const [breit, hoch] = typeof radius === "number" ? [radius, radius] : radius;
+        const d = ((Math.abs(x) - mx) / breit) ** 2 + ((y - my) / hoch) ** 2 + ((0.6 * (z - mz)) / breit) ** 2;
         for (let k = 0; k < 3; k++) {
           // Genau in der Mitte bewegt sich nichts zur Seite.
-          deltas[3 * i + k] += Math.round(32767 * (weg[k] / ALT) * Math.exp(-d) * (k ? 1 : Math.sign(x) * weich(0, 0.05, Math.abs(x))));
+          deltas[3 * i + k] += Math.round(32767 * (weg[k] / BEULE) * Math.exp(-d) * (k ? 1 : Math.sign(x) * weich(0, 0.05, Math.abs(x))));
         }
       }
     }
-    return { punkte, deltas, skala: ALT / 32767 };
+    return { punkte, deltas, skala: BEULE / 32767 };
   }
 
   /** Namen der Morphziele, die mindestens eine dieser Ecken weiter als `weite` bewegen. */

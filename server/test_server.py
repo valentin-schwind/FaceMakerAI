@@ -10,7 +10,7 @@ from PIL import Image
 
 import angleichen
 from app import baue_app
-from bildmodell import MITTE, STANDARD, STUFEN, anteil_extrem, beschreibungen, kantenbild
+from bildmodell import MITTE, STANDARD, STUFEN, anteil_extrem, beschreibungen, kantenbild, staerke_ausdruck
 
 
 class Attrappe:
@@ -106,7 +106,14 @@ def test_beschreibungen_nennen_die_merkmale():
     assert "beard" in einzige(faceGender=1, beardLength=1) and "beard" not in einzige(faceGender=1)
     assert "clean-shaven" in einzige(faceGender=1) and "clean-shaven" not in einzige()
     assert "smooth" in einzige(skinDetails=0) and "rough" in einzige(skinDetails=1)
+    assert "neutral" in einzige() and "neutral" not in einzige(expression=1)
+    assert "smile" in einzige(expression=1) and "sad" in einzige(expression=0.6) and "angry" in einzige(expression=0)
     assert "freckles" in einzige(skinFreckles=1) and "freckles" not in einzige()
+
+
+def test_staerke_des_ausdrucks():
+    werte = [staerke_ausdruck({"expression": x}) for x in (0, 0.6, 0.7, 0.8, 0.9, 1)]
+    assert werte == pytest.approx([1, 1, 0.5, 0, 0.5, 1]) and staerke_ausdruck({}) == 0
 
 
 def test_pullover_behaelt_die_farbe_des_renderings():

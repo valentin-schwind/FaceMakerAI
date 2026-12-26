@@ -55,6 +55,16 @@ export function herkunft(w: Werte): [string, number][] {
   return Object.keys(HERKUNFT).map((n) => [n, w[n] / Math.max(1, summe)]);
 }
 
+/** Formen je Stufe des Ausdrucks. Die Muskelbewegungen (`mimik_…`) stehen in `modelle.ts`. */
+export const AUSDRUCK: Record<string, number>[] = [
+  { mimik_wut: 1, eyes_slim: 0.2, lips_thin: 0.5 },
+  { mimik_ekel: 1, eyes_slim: 0.7 },
+  { mimik_angst: 1, eyes_open: 0.9 },
+  { mimik_trauer: 1, eyes_slim: 0.3, eyes_droopy: 0.3 },
+  {},
+  { mimik_freude: 1, eyes_slim: 0.4 },
+];
+
 /** Verschiebt nur eine Gesichtshälfte: `links` und `rechts` im Bild. */
 export const SEITE = /^(.*)\|(links|rechts)$/;
 const SCHIEF: Record<string, number> = {
@@ -95,6 +105,9 @@ export function gewichte(werte: Werte): Map<string, number> {
   };
   dazu(ALTERSFORM, gealtert(werte));
   for (const [name, anteil] of herkunft(werte)) dazu(HERKUNFT[name], anteil);
+  const [stufe, anteil] = zwischenStufen(werte.expression, AUSDRUCK.length);
+  dazu(AUSDRUCK[stufe], 1 - anteil);
+  dazu(AUSDRUCK[stufe + 1], anteil);
   dazu(SCHIEF, werte.faceAsymmetry);
   return g;
 }

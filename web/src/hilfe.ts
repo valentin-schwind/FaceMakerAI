@@ -8,6 +8,8 @@ export const HILFE: Record<Gruppe, { titel: Text; einleitung?: Text; regler: Rec
   general: {
     titel: t("Allgemeine Eigenschaften", "General Features"),
     regler: {
+      expression: t("führt von neutral nach rechts zur Freude, nach links über Trauer, Angst und Ekel bis zur Wut. Auf halbem Weg ist es ein leichtes Lächeln oder ein etwas trauriger Blick.",
+        "goes from neutral to joy on the right, and to the left through sadness, fear and disgust to anger. Halfway it is a slight smile or a slightly sad look."),
       faceGender: t("blendet stufenlos zwischen weiblichem und männlichem Gesicht.", "blends seamlessly between a female and a male face."),
       faceStyle: t("blendet zwischen einem realistischen und einem Cartoon-Gesicht.", "blends between a realistic and a cartoon face."),
       skinDetails: t("zeigt Unebenheiten auf der Haut.", "sets how smooth or porous the skin is."),

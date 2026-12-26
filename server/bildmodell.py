@@ -57,9 +57,16 @@ STUFEN = {
     "originAfrican": ["", "black African"],
     "originEastAsian": ["", "East Asian"],
     "originSouthAsian": ["", "South Asian Indian"],
+    # Neutral steht wie bisher am Ende des Satzes, alles andere gleich hinter der Person.
+    "expression": [
+        "furious angry expression, frowning with lowered eyebrows and pressed lips",
+        "disgusted expression, wrinkled nose and raised upper lip",
+        "terrified fearful expression, wide open eyes and raised eyebrows",
+        "very sad expression, raised inner eyebrows and downturned mouth, about to cry",
+        "", "happy joyful smile with raised cheeks and smiling eyes"],
 }
 STANDARDALTER = 1 / 6
-STANDARD = {"faceAge": STANDARDALTER, "eyeColor": 1 / 6, "beardShape": 1.0}  # sonst die Mitte oder bei Merkmalen null
+STANDARD = {"faceAge": STANDARDALTER, "eyeColor": 1 / 6, "beardShape": 1.0, "expression": 0.8}  # sonst die Mitte oder bei Merkmalen null
 MITTE = {"faceGender", "skinColor", "hairColor", "skinDetails"}
 # Die Zahl allein lässt das Modell jünger aussehen, deshalb steht das Alter dreimal im Text.
 ALTERSWORT = ["young", "", "", "middle-aged", "elderly", "very old", "very old"]
@@ -105,6 +112,7 @@ class Einstellungen:
     text_lockig: float = 0.7
     text_langer_bart: float = 0.7
     text_schnurrbart: float = 0.8
+    text_ausdruck: float = 0.5  # so stark hebt sich der Ausdruck im Text von einem neutralen Gesicht ab
     schnurrbart: float = 0.75  # so deckend liegt er vor dem zweiten Durchgang auf dem Bild
     text_betont: tuple[float, float] = (0.5, 0.6)  # mit etwa 60 und mit 80 Jahren
     falten_tief: float = 2.2  # um so viel kräftiger zeigt das Startbild die Falten mit 80 Jahren
@@ -124,6 +132,11 @@ def anteil_extrem(werte: dict[str, float]) -> float:
     weit = max(abs(2 * werte.get(name, 0.5) - 1) for name in FORMEN)
     x = min(1.0, max(0.0, 2 * weit - 1))
     return x * x * (3 - 2 * x)
+
+
+def staerke_ausdruck(werte: dict[str, float]) -> float:
+    """0 bei neutral, 1 ab der nächsten Stufe zu jeder Seite."""
+    return min(1.0, 5 * abs(werte.get("expression", STANDARD["expression"]) - STANDARD["expression"]))
 
 
 def schattenzonen(werte: dict[str, float]) -> dict[str, float]:
@@ -147,13 +160,13 @@ def beschreibe(stufen: dict[str, int]) -> str:
     haar = w["hairCoils"] if stufen["hairLength"] and w["hairCoils"] else w["hairLength"]
     person = " ".join(filter(None, ("adult", ALTERSWORT[alt], herkunft, w["faceGender"])))
     merkmale = [
-        FALTEN[alt], w["skinColor"], haar.format(farbe=farbe, wellen=w["hairWaves"]),
+        w["expression"], FALTEN[alt], w["skinColor"], haar.format(farbe=farbe, wellen=w["hairWaves"]),
         "" if haar is w["hairCoils"] or not stufen["hairLength"] else w["hairBangs"],
         w["beardLength"].format(farbe=farbe, form=w["beardShape"]) or ("clean-shaven" if w["faceGender"] == "man" else ""),
         w["skinFreckles"], w["skinMoles"], w["skinScar"], f"{w['eyeColor']} eyes"]
     return (
         f"raw photo of an {person}, {w['faceAge']} years old, {w['skinDetails']}, " + ", ".join(filter(None, merkmale))
-        + ", neutral expression, plain dark grey background, grey sweatshirt, window light")
+        + (", " if w["expression"] else ", neutral expression, ") + "plain dark grey background, grey sweatshirt, window light")
 
 
 def beschreibungen(werte: dict[str, float]) -> list[tuple[str, float]]:
@@ -359,6 +372,10 @@ class Bildmodell:
         if schnurr > 0:  # ein Schnurrbart allein bleibt sonst fast unsichtbar, siehe auch `angleichen.schnurrbart`
             ohne = self._textvektor({**werte, "faceAge": im_text, "beardLength": 0})
             worte, ganzes = (a + e.text_schnurrbart * schnurr * (a - o) for a, o in zip((worte, ganzes), ohne))
+        ausdruck = staerke_ausdruck(werte)
+        if ausdruck > 0:
+            neutral = self._textvektor({**werte, "faceAge": im_text, "expression": STANDARD["expression"]})
+            worte, ganzes = (a + e.text_ausdruck * ausdruck * (a - n) for a, n in zip((worte, ganzes), neutral))
         extrem = anteil_extrem(werte)
 
         def vorgaben(tiefe: Image.Image, linien: Image.Image) -> list[Image.Image]:
