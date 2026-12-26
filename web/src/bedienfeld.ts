@@ -10,12 +10,13 @@ export const ANORDNUNG: Record<"links" | "rechts", [Gruppe, string[]][]> = {
     ["nose", ["noseLength", "noseWidth", "noseBridge", "noseCartilage", "noseShape"]],
     ["eyebrows", ["eyebrowsShape", "eyebrowsColor", "eyebrowsLine"]],
     ["jaw", ["jawShape", "jawChin", "jawLength", "cheeksBone"]],
-    ["general", ["faceStyle", "skinDetails", "skinColor", "hairColor", "faceGender"]],
+    ["outerface", ["earSize", "throatSize", "foreheadHeight"]],
+    ["general", ["faceStyle", "skinDetails", "skinColor", "faceGender"]],
   ],
   rechts: [
     ["eyes", ["eyeDistance", "eyeHeight", "eyeSize", "eyeOpening", "eyeShape", "eyeColor", "eyeRotation", "eyeDepth"]],
-    ["outerface", ["earSize", "throatSize", "foreheadHeight"]],
     ["mouth", ["lipRatio", "mouthWidth", "mouthHeight", "mouthDepth", "mouthOverlap", "mouthVolume"]],
+    ["hair", ["hairColor", "hairLength", "hairWaves", "hairStrands", "hairVolume"]],
   ],
 };
 
@@ -195,6 +196,7 @@ export class Bedienfeld {
     }
 
     const zeile: Zeile = { regler, huelle, titel, eingabe, wert, enden: [links, rechts], neu };
+    huelle.dataset.regler = regler.name;
     huelle.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") this.ruf.ueber(regler); });
     huelle.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") this.ruf.ueber(null); });
     eingabe.addEventListener("pointerdown", () => this.ruf.angefasst(regler));
@@ -247,6 +249,8 @@ export class Bedienfeld {
       z.enden[0].style.visibility = mitte.left < links.right + 3 ? "hidden" : "";
       z.enden[1].style.visibility = mitte.right > rechts.left - 3 ? "hidden" : "";
     }
+    // Ohne offenes Haar bewirken Wellen, Strähnen und Volumen nichts.
+    if (z.regler.name === "hairLength") this.felder.classList.toggle("ohne-frisur", w === 0);
     z.eingabe.setAttribute("aria-valuetext", stufe ? `${zahl}, ${stufe}` : `${zahl}, ${stufen[0][s]} – ${stufen[1][s]}`);
   }
 

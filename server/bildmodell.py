@@ -24,17 +24,23 @@ import angleichen
 
 log = logging.getLogger("facemaker")
 BREITE = 512
+TEXTE = 1000  # so viele Textvektoren bleiben im Speicher, jeder braucht etwa 0,1 MB
 
 # Beschreibungen an den Stufen der Regler. Dazwischen werden die Textvektoren gemischt, nicht die Wörter
 # umgeschaltet. So springt das Gesicht nicht, wenn ein Regler eine Stufe überschreitet.
 GESCHLECHT = ["woman", "man"]
 HAUT = ["very dark brown skin", "tan skin", "very pale skin"]
 HAARE = ["black", "brown", "medium blonde", "ginger red", "light platinum blonde"]
+# Haarlänge, passend zu den Stufen des Reglers. Bei der ersten ist das Haar zurückgekämmt, Wellen gibt es dort nicht.
+LAENGEN = [
+    "short {haare} hair combed back", "short soft {wellen} {haare} hair, side part", "chin-length soft {wellen} {haare} hair, side part",
+    "shoulder-length soft {wellen} {haare} hair, side part", "long loose soft {wellen} {haare} hair, side part"]
+WELLEN = ["straight", "wavy", "curly"]
 AUGEN = ["black", "brown", "amber", "vivid green", "deep blue", "bright light blue", "light grey"]
 
 PROMPT = (
     "RAW photo, passport portrait of an adult {geschlecht}, 30 years old, {haut}, "
-    "short {haare} hair combed back, {augen} eyes, neutral expression, natural skin texture, pores, "
+    "{frisur}, {augen} eyes, neutral expression, natural skin texture, pores, "
     "grey t-shirt, plain grey background, soft daylight, 85mm, photorealistic"
 )
 
@@ -63,13 +69,17 @@ def beschreibungen(werte: dict[str, float]) -> list[tuple[str, float]]:
         zwischen(werte.get("skinColor", 0.5), HAUT),
         zwischen(werte.get("hairColor", 0.5), HAARE),
         zwischen(werte.get("eyeColor", 1 / 6), AUGEN),
+        zwischen(werte.get("hairLength", 0), LAENGEN),
+        zwischen(werte.get("hairWaves", 0), WELLEN),
     ]
-    namen = ["geschlecht", "haut", "haare", "augen"]
-    ergebnis = []
+    namen = ["geschlecht", "haut", "haare", "augen", "laenge", "wellen"]
+    ergebnis: dict[str, float] = {}
     for wahl in itertools.product(*achsen):
-        prompt = PROMPT.format(**{name: wort for name, (wort, _) in zip(namen, wahl)})
-        ergebnis.append((prompt, math.prod(anteil for _, anteil in wahl)))
-    return ergebnis
+        worte = {name: wort for name, (wort, _) in zip(namen, wahl)}
+        prompt = PROMPT.format(frisur=worte["laenge"].format(**worte), **worte)
+        # Zurückgekämmt gibt es denselben Text für alle Wellen.
+        ergebnis[prompt] = ergebnis.get(prompt, 0) + math.prod(anteil for _, anteil in wahl)
+    return list(ergebnis.items())
 
 
 def kantenbild(bild: Image.Image) -> Image.Image:
@@ -119,14 +129,20 @@ class Bildmodell:
     def _textvektor(self, werte: dict[str, float]) -> torch.Tensor:
         liste = beschreibungen(werte)
         fehlend = [p for p, _ in liste if p not in self._texte]
-        if fehlend:  # höchstens 16 auf einmal, insgesamt gibt es 210 verschiedene
-            self._texte.update(zip(fehlend, self.pipe.encode_prompt(fehlend, self.geraet, 1, False)[0].split(1)))
+        if len(self._texte) + len(fehlend) > TEXTE:  # sonst wächst der Speicher mit jeder neuen Mischung
+            self._texte = {p: self._texte[p] for p, _ in liste if p in self._texte}
+        # Bis zu 64 Texte fehlen, wenn alle Regler zwischen zwei Stufen stehen. In Gruppen brauchen sie weniger Speicher.
+        for i in range(0, len(fehlend), 16):
+            gruppe = fehlend[i:i + 16]
+            vektoren = self.pipe.encode_prompt(gruppe, self.geraet, 1, False)[0]
+            # Kopien, sonst hält jeder einzelne Vektor den Speicher seiner ganzen Gruppe fest.
+            self._texte.update((p, v.clone()) for p, v in zip(gruppe, vektoren.split(1)))
         return sum(self._texte[p] * anteil for p, anteil in liste)
 
     @torch.inference_mode()
     def erzeuge(
         self, bild: Image.Image, tiefe: Image.Image, werte: dict[str, float],
-        seed: int | None = None, haare: Image.Image | None = None,
+        seed: int | None = None, haare: Image.Image | None = None, stoff: Image.Image | None = None,
     ) -> Image.Image:
         e = self.einstellungen
         # Das Modell rechnet in Achtelbildern, mit Vielfachen von 64 bleibt es auf der sicheren Seite.
@@ -153,5 +169,9 @@ class Bildmodell:
         if haare is not None:
             # Unter 0,1 gilt die Haut als ganz dunkel, ab 0,4 nicht mehr.
             dunkel = min(1.0, max(0.0, (0.4 - werte.get("skinColor", 0.5)) / 0.3))
-            ki = angleichen.haare(ki, rendering, haare.resize(groesse, Image.Resampling.LANCZOS), dunkel)
+            # Offenes Haar füllt viel vom Bild und gerät dem Modell sonst oft rötlich.
+            offen = 0.7 * min(1.0, 4 * werte.get("hairLength", 0))
+            ki = angleichen.haare(ki, rendering, haare.resize(groesse, Image.Resampling.LANCZOS), dunkel, offen)
+        if stoff is not None:
+            ki = angleichen.stoff(ki, rendering, stoff.resize(groesse, Image.Resampling.LANCZOS))
         return ki

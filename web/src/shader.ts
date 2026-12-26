@@ -17,13 +17,19 @@ attribute vec3 kiPunkt0;
 attribute vec3 kiPunkt1;
 attribute vec3 kiNormale0;
 attribute vec3 kiNormale1;
+#ifndef HAAR
 attribute vec2 hals;
+#endif
 uniform mat4 kiMatrix;
 uniform vec3 kiOrt;
 varying vec4 vKi0;
 varying vec4 vKi1;
 varying vec2 vKiZugewandt;
 varying vec2 vHals;
+#ifdef HAAR
+attribute vec4 haar; // Richtung der Strähne und wie viel Licht sie bekommt
+varying vec4 vHaar;
+#endif
 float zugewandt(vec3 punkt, vec3 n) { return dot(normalize(n), normalize(kiOrt - punkt)); }
 void main() {
   vUv = uv;
@@ -39,7 +45,12 @@ void main() {
   vKi0 = kiMatrix * vec4(punkt0, 1.0);
   vKi1 = kiMatrix * vec4(punkt1, 1.0);
   vKiZugewandt = vec2(zugewandt(punkt0, kiNormale0), zugewandt(punkt1, kiNormale1));
-  vHals = hals;
+  #ifdef HAAR
+    vHals = vec2(0.0);
+    vHaar = vec4(normalMatrix * haar.xyz, haar.w);
+  #else
+    vHals = hals;
+  #endif
 }`;
 
 export const FRAGMENT = /* glsl */ `
@@ -65,10 +76,14 @@ uniform sampler2D tHaarform;
 uniform float kiAnteil;
 uniform float kiBlende;
 uniform float kiSchraeg;
+uniform float kiGeloest[2]; // 1, wenn sich die Frisur seit dem Bild geändert hat
 varying vec4 vKi0;
 varying vec4 vKi1;
 varying vec2 vKiZugewandt;
 varying vec2 vHals;
+#ifdef HAAR
+varying vec4 vHaar;
+#endif
 
 /** War diese Stelle im KI-Porträt zu sehen? 0 heißt verdeckt. */
 float kiFrei(sampler2D tiefe, vec2 ort, float abstand) {
@@ -85,18 +100,19 @@ float kiFrei(sampler2D tiefe, vec2 ort, float abstand) {
 /**
  * Verhältnis der Farben von KI-Porträt und 3D-Modell an dieser Stelle, leicht verwischt. Darin stecken auch die Schatten
  * des Porträts, so bleiben sie dort erhalten, wo das 3D-Modell übernimmt. Felder: Haut, Haare, Stoff, Hals.
+ * Im Alphakanal steht, wie dicht das Feld dort bedeckt ist.
  */
 vec3 kiTon(sampler2D ton, vec2 ort, float feld) {
   return texture2D(ton, vec2(ort.x, (clamp(ort.y, 0.01, 0.99) + feld) / 4.0)).rgb;
 }
 
 /** Das 3D-Modell mit einem KI-Porträt darauf. Im Alphakanal steht, wie viel davon aus dem Porträt kommt. */
-vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alteFarbe, vec4 p, float zugewandt, vec3 modell, vec3 farbe) {
+vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alteFarbe, vec4 p, float zugewandt, float geloest, vec3 modell, vec3 farbe) {
   vec2 ort = p.xy / p.w * 0.5 + 0.5;
   vec4 ki = texture2D(portraet, ort);
   float w = smoothstep(0.5, 1.0, ki.a);
-  #ifdef DOUBLE_SIDED
-    return vec4(modell, w * kiFrei(tiefe, ort, p.w));
+  #ifdef WIMPERN
+    return vec4(modell, w);
   #else
     // Von vorn gilt das ganze Bild. Gedreht zählen nur Stellen, die es frontal zeigt: Seitlich ist es gedehnt, und am Hals
     // liegt darin der Schatten des Kinns.
@@ -105,6 +121,10 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
       haar = smoothstep(0.0, 0.3, texture2D(tHaarform, vUv).a);
       // Was das Kinn verdeckt hat, bekommt den Schatten vom sichtbaren Hals daneben, nicht die Helligkeit des Kinns.
       vec3 t = mix(mix(kiTon(ton, ort, 0.0), kiTon(ton, ort, 3.0), vHals.y), kiTon(ton, ort, 1.0), haar);
+    #elif defined(HAAR)
+      haar = 1.0;
+      // Haare sind im Porträt im Mittel nie heller als im Modell. Mehr kommt an den Spitzen vom Hintergrund.
+      vec3 t = min(kiTon(ton, ort, 1.0), 1.2);
     #elif defined(METALL)
       vec3 t = kiTon(ton, ort, 2.0);
     #else
@@ -114,11 +134,25 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
     float frontal = smoothstep(mix(0.42, 0.2, haar), mix(0.88, 0.6, haar), zugewandt);
     // Verdecktes muss sofort weg, sonst liegt der Kiefer doppelt auf dem Hals. Der Rest darf sich Zeit lassen.
     float sichtbar = kiFrei(tiefe, ort, p.w) * smoothstep(0.05, 0.3, zugewandt);
-    w *= mix(1.0, sichtbar, smoothstep(0.7, 3.0, kiSchraeg));
+    w *= mix(1.0, sichtbar, max(geloest, smoothstep(0.7, 3.0, kiSchraeg)));
     w *= 1.0 - vHals.x * smoothstep(1.0, 9.0, kiSchraeg);
     w *= mix(1.0, frontal, smoothstep(2.0, 16.0, kiSchraeg));
     // Neue Farben von Haut, Haaren, Augen oder Schminke gleich auf das Porträt übertragen, bis ein neues kommt.
     vec3 vorher = texture2D(alteFarbe, vUv).rgb;
+    #ifdef HAAR
+      // Zwischen losen Haaren zeigt das Porträt Hintergrund oder Stoff. Was viel heller oder kühler ist als erwartet, ist
+      // kein Haar. Am Rand und an den Spitzen, wo die Haare nicht dicht liegen, gilt das strenger.
+      // Die Nachbarn zählen mit, sonst bliebe um jede Lücke ein heller Ring stehen.
+      vec2 nah = 2.0 / 512.0 * vec2(1.0, 0.8);
+      vec3 hell = ki.rgb;
+      for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) hell = max(hell, texture2D(portraet, ort + vec2(x, y) * nah).rgb);
+      vec3 erwartet = min(modell * vorher / max(farbe, 0.02) * t, 1.0);
+      vec3 zuHell = hell - erwartet;
+      float lose = 1.0 - smoothstep(0.6, 0.95, texture2D(ton, vec2(ort.x, (clamp(ort.y, 0.01, 0.99) + 1.0) / 4.0)).a);
+      float dicht = mix(0.07, 0.25, smoothstep(0.08, 0.3, erwartet.r)); // helles Haar glänzt stärker
+      w *= 1.0 - smoothstep(mix(dicht, 0.03, lose), mix(dicht + 0.1, 0.1, lose), min(zuHell.r, min(zuHell.g, zuHell.b)));
+      w *= 1.0 - lose * smoothstep(0.04, 0.1, zuHell.b - zuHell.r);
+    #endif
     vec3 heller = ki.rgb + (farbe - vorher) * min(modell / (farbe + 0.05), 1.2) * t;
     vec3 dunkler = ki.rgb * farbe / max(vorher, 0.01);
     ki.rgb = mix(dunkler, heller, step(vorher, farbe));
@@ -179,7 +213,7 @@ void licht(vec3 n, vec3 l, vec3 v, float staerke, inout vec3 matt, inout vec3 sp
 void main() {
   vec4 textur = texture2D(tFarbe, vUv);
   vec3 n = normalize(vNormale);
-  #ifdef DOUBLE_SIDED
+  #ifdef WIMPERN
     n *= gl_FrontFacing ? 1.0 : -1.0;
   #endif
   #ifdef RELIEF
@@ -193,7 +227,13 @@ void main() {
   licht(n, normalize(zumPunkt), v, PUNKT * (1.0 - min(length(zumPunkt) / 1000.0, 1.0)), matt, spitze);
 
   vec3 farbe = textur.rgb * textur.rgb;
-  #ifdef HAUT
+  #ifdef HAAR
+    // Glanz quer zur Strähne statt auf einem Punkt (nach Kajiya und Kay).
+    vec3 h = normalize(normalize((viewMatrix * vec4(hauptlicht, 0.0)).xyz) + v);
+    float th = dot(normalize(vHaar.xyz), h);
+    float streif = pow(sqrt(max(1.0 - th * th, 0.0)), 40.0) * max(dot(n, h), 0.0);
+    farbe = (farbe * (0.75 * matt + 2.0 * UMGEBUNG) + (0.22 * farbe + 0.003) * streif) * vHaar.w * vHaar.w * 1.35;
+  #elif defined(HAUT)
     farbe = farbe * (matt + UMGEBUNG * FARBE) + spitze * textur.r;
   #elif defined(METALL)
     farbe *= matt + UMGEBUNG + spitze;
@@ -208,12 +248,12 @@ void main() {
   vec4 bild = vec4(sqrt(farbe) * schatten, textur.a);
   if (kiAnteil > 0.0) {
     vec3 modell = sqrt(farbe); // ohne den harten Schlagschatten, im KI-Porträt ist keiner
-    vec4 ki = kiSchicht(tKi[0], tKiTiefe[0], tKiTon[0], tKiFarbe[0], vKi0, vKiZugewandt.x, modell, textur.rgb);
+    vec4 ki = kiSchicht(tKi[0], tKiTiefe[0], tKiTon[0], tKiFarbe[0], vKi0, vKiZugewandt.x, kiGeloest[0], modell, textur.rgb);
     if (kiBlende < 1.0) {
-      ki = mix(kiSchicht(tKi[1], tKiTiefe[1], tKiTon[1], tKiFarbe[1], vKi1, vKiZugewandt.y, modell, textur.rgb), ki, kiBlende);
+      ki = mix(kiSchicht(tKi[1], tKiTiefe[1], tKiTon[1], tKiFarbe[1], vKi1, vKiZugewandt.y, kiGeloest[1], modell, textur.rgb), ki, kiBlende);
     }
-    #ifdef DOUBLE_SIDED
-      bild.a *= 1.0 - ki.a * kiAnteil; // die Wimpern sind im KI-Porträt schon drauf
+    #ifdef WIMPERN
+      bild.rgb = mix(bild.rgb, bild.rgb * 0.6, kiAnteil); // im KI-Porträt sind Wimpern kaum zu sehen, deshalb liegen diese darüber
     #else
       bild.rgb = mix(bild.rgb, ki.rgb, kiAnteil);
     #endif
@@ -238,14 +278,20 @@ void main() {
 
 /** Zum Vergleichen der Farben: rot ist Haar, grün Haut im Gesicht oder am Hals (`nurHals`), blau Stoff. */
 export const MASKE_VERTEX = /* glsl */ `
+#ifndef HAAR
 attribute vec2 hals;
+#endif
 varying vec2 vUv;
 varying vec3 vNormale;
 varying float vHals;
 void main() {
   vUv = uv;
   vNormale = normalMatrix * normal;
-  vHals = hals.x;
+  #ifdef HAAR
+    vHals = 0.0;
+  #else
+    vHals = hals.x;
+  #endif
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 
@@ -260,6 +306,8 @@ void main() {
     float haar = texture2D(tHaarform, vUv).a;
     float haut = (1.0 - haar) * smoothstep(0.1, 0.35, normalize(vNormale).z);
     gl_FragColor = nurHals ? vec4(0.0, haut * vHals, 0.0, 1.0) : vec4(haar, haut * (1.0 - vHals), 0.0, 1.0);
+  #elif defined(HAAR)
+    gl_FragColor = nurHals ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
   #elif defined(METALL)
     gl_FragColor = vec4(0.0, 0.0, 1.0, 1.0);
   #else

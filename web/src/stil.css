@@ -8,8 +8,8 @@
   --grau: #6b6b6b;
   --schatten: 0 6px 24px #00000059;
   --seite: 348px;
-  /* 42 wie früher. In niedrigen Fenstern rücken die 20 Zeilen zusammen, aber nur, solange die Schrift Platz hat. */
-  --zeile: clamp(37px, (100vh - 145px) / 20, 42px);
+  /* 42 wie früher. In niedrigen Fenstern rücken die 22 Zeilen zusammen, aber nur, solange die Schrift Platz hat. */
+  --zeile: clamp(36px, (100vh - 177px) / 22, 42px);
 }
 
 * { box-sizing: border-box; min-width: 0; }
@@ -139,6 +139,7 @@ input[type="range"]::-moz-range-thumb {
   background: radial-gradient(circle, var(--punkt, #7a7a7a) 3.5px, #0000 4.2px), linear-gradient(#fff, #e4e4e4);
   box-shadow: 0 0 0 1px var(--rand, #0000004d), 0 1px 4px #00000080;
 }
+.ohne-frisur :is([data-regler="hairWaves"], [data-regler="hairStrands"], [data-regler="hairVolume"]) > * { opacity: 0.45; }
 .geaendert input { --punkt: var(--orange); }
 input[type="range"]:is(:hover, :active, :focus-visible) { --rand: var(--orange); }
 input[type="range"]:focus-visible { outline: 0; }

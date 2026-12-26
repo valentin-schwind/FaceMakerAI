@@ -1,5 +1,5 @@
 /**
- * Alle 37 Regler des FaceMaker als Daten.
+ * Alle Regler als Daten: die 37 des alten FaceMaker und dahinter die neuen für die Frisur.
  *
  * Namen, Reihenfolge der Enden und Wertebereich (0 bis 1) sind dieselben wie im alten FaceMaker,
  * damit gespeicherte Gesichter aus dem alten Datensatz weiter passen.
@@ -8,7 +8,7 @@
 export type Sprache = "de" | "en";
 export type Text = Record<Sprache, string>;
 
-export type Gruppe = "general" | "eyes" | "eyebrows" | "nose" | "mouth" | "jaw" | "outerface" | "makeUp";
+export type Gruppe = "general" | "eyes" | "eyebrows" | "nose" | "mouth" | "jaw" | "outerface" | "makeUp" | "hair";
 
 /** Blick der Kamera, während ein Regler benutzt wird (aus dem alten FaceMaker übernommen). */
 export interface Blick {
@@ -69,6 +69,7 @@ export const GRUPPEN: { id: Gruppe; titel: Text }[] = [
   { id: "jaw", titel: t("Wangen und Kiefer", "Cheeks and Jaw") },
   { id: "outerface", titel: t("Äußere Gesichtsteile", "Outer Face Parts") },
   { id: "makeUp", titel: t("Make-Up", "Make-Up") },
+  { id: "hair", titel: t("Haare", "Hair") },
 ];
 
 const HAARE = [
@@ -109,7 +110,7 @@ export const REGLER: Regler[] = [
     [t("glatt", "smooth"), t("uneben", "porous")], 0.5, blick(0.8, 0, 6, -10)),
   besonders("general", "skinColor", t("Hautfarbe", "Skin Color"),
     [t("dunkel", "dark"), t("hell", "bright")], 0.5, blick(1.57, 0, 9, 0)),
-  besonders("general", "hairColor", t("Haarfarbe", "Hair Color"), HAARE, 0.5, blick(0.8, 0.5, 9, 20), HAARVERLAUF),
+  besonders("hair", "hairColor", t("Haarfarbe", "Hair Color"), HAARE, 0.5, blick(0.8, 0.5, 9, 20), HAARVERLAUF),
 
   zwei("eyes", "eyeDistance", t("Augenabstand", "Eyes Distance"),
     ["eyes_narrow", t("eng", "narrow")], ["eyes_wide", t("weit", "wide")], AUGEN),
@@ -194,7 +195,22 @@ export const REGLER: Regler[] = [
   besonders("makeUp", "lipStick", t("Lippenstift", "Lipstick"), OHNE_STARK, 0, blick(1.57, 0, 6, -30)),
   besonders("makeUp", "rouge", t("Rouge", "Rouge"), OHNE_STARK, 0, blick(0.8, 0, 9, -10)),
   besonders("makeUp", "eyeShadow", t("Lidschatten", "Eye Shadow"), OHNE_STARK, 0, blick(1.57, 0, 6, 5)),
+
+  // Neu in FaceMakerAI. Neue Regler immer hinten anfügen, an der Reihenfolge hängen die Links.
+  besonders("hair", "hairLength", t("Haarlänge", "Hair Length"), [
+    t("zurückgekämmt", "combed back"), t("kurz", "short"), t("kinnlang", "chin"), t("schulterlang", "shoulder"),
+    t("lang", "long"),
+  ], 0, blick(1.57, 0, 9.25, -8)),
+  besonders("hair", "hairWaves", t("Wellen", "Waves"),
+    [t("glatt", "straight"), t("wellig", "wavy"), t("lockig", "curly")], 0, blick(1.57, 0, 9.25, -8)),
+  besonders("hair", "hairStrands", t("Strähnen", "Strands"),
+    [t("fein", "fine"), t("dick", "thick")], 0.2, blick(1.57, 0, 9.25, -8)),
+  besonders("hair", "hairVolume", t("Volumen", "Volume"),
+    [t("flach", "flat"), t("viel", "full")], 0.5, blick(1.57, 0, 9.25, -8)),
 ];
+
+/** So viele Regler hatten frühere Links: vor der Frisur, dann mit Länge und Wellen. */
+const ALTE_REGLER = [37, 39];
 
 export const REGLER_NACH_NAME = new Map(REGLER.map((r) => [r.name, r]));
 
@@ -224,6 +240,10 @@ export function zufallswerte(zufall: () => number = Math.random): Werte {
   werte.skinColor = 0.12 + 0.7 * zufall();
   werte.hairColor = zufall();
   werte.eyeColor = zufall();
+  werte.hairLength = zufall() < 0.6 * werte.faceGender ? 0.3 * zufall() : 0.2 + 0.8 * zufall();
+  werte.hairWaves = zufall();
+  werte.hairStrands = 0.6 * zufall();
+  werte.hairVolume = mitte();
   werte.eyebrowsColor = Math.min(1, Math.max(0, werte.hairColor + 0.2 * (zufall() - 0.6)));
   werte.eyebrowsLine = mitte();
   if (werte.faceGender < 0.45) for (const n of ["lipStick", "rouge", "eyeShadow"]) werte[n] = 0.6 * zufall() * zufall();
@@ -244,8 +264,8 @@ export function alsLink(werte: Werte): string {
 }
 
 export function ausLink(text: string): Werte | null {
-  if (text.length !== REGLER.length * 2 || !/^[0-9a-z]+$/.test(text)) return null;
+  if (![...ALTE_REGLER, REGLER.length].includes(text.length / 2) || !/^[0-9a-z]+$/.test(text)) return null;
   return pruefeWerte(
-    Object.fromEntries(REGLER.map((r, i) => [r.name, parseInt(text.slice(2 * i, 2 * i + 2), 36) / 1000])),
+    Object.fromEntries(REGLER.slice(0, text.length / 2).map((r, i) => [r.name, parseInt(text.slice(2 * i, 2 * i + 2), 36) / 1000])),
   );
 }
