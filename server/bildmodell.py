@@ -460,7 +460,7 @@ class Bildmodell:
                 ki = angleichen.hautton(ki, punkte_ki, rendering, punkte, haut)
                 ki = angleichen.brauenfarbe(ki, punkte_ki, rendering, punkte, maske)
                 # Einen Teil der Schatten hat das Modell dabei wieder geglättet.
-                ki = angleichen.relief(ki, punkte_ki, rendering, punkte, {z: (0.8 if z == "nasenfalten" else 0.6) * a for z, a in schattenzonen(werte).items()})
+                ki = angleichen.relief(ki, punkte_ki, rendering, punkte, {z: (0.45 if z == "nasenfalten" else 0.6) * a for z, a in schattenzonen(werte).items()})
             if punkte_ki is not None:
                 ki = angleichen.poren(ki, punkte_ki, haut, float(np.interp(werte.get("skinDetails", 0.5), (0, 0.5, 1), (0.35, 1, 2))))
         if flecken is not None:

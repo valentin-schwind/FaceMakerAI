@@ -407,8 +407,8 @@ float nasenfalten() {
   float schraeg = pow(0.5 + 0.5 * sin(170.0 * (y - 0.75 * x)), 2.0);
   float quer = pow(0.5 + 0.5 * sin(210.0 * y), 2.0);
   float t = clamp((-0.13 - y) / 0.17, 0.0, 1.0);
-  float furche = exp(-pow((x - mix(0.115, 0.185, t * t)) / 0.009, 2.0)) * smoothstep(0.0, 0.2, t) * smoothstep(1.0, 0.6, t);
-  return ekel * (0.5 * seite * schraeg + 0.4 * mitte * quer + 0.45 * furche);
+  float furche = exp(-pow((x - mix(0.115, 0.185, t * t)) / 0.016, 2.0)) * smoothstep(0.0, 0.2, t) * smoothstep(1.0, 0.6, t);
+  return ekel * (0.38 * seite * schraeg + 0.3 * mitte * quer + 0.35 * furche);
 }
 
 /** Mundhöhle und obere Zähne. Das alte Modell hat beides nicht, das Bildmodell malt daraus echte Zähne. */
