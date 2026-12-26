@@ -10,8 +10,13 @@ import { alsLink, ausLink, pruefeWerte, REGLER, standardwerte, zufallswerte, zwi
 
 const assets = new URL("../public/assets/", import.meta.url);
 const angaben = JSON.parse(readFileSync(new URL("modelle.json", assets), "utf8"));
-const roh = readFileSync(new URL("modelle.bin", assets));
-const daten = roh.buffer.slice(roh.byteOffset, roh.byteOffset + roh.byteLength) as ArrayBuffer;
+const mimik = JSON.parse(readFileSync(new URL("mimik.json", assets), "utf8"));
+const lies = (name: string) => {
+  const roh = readFileSync(new URL(name, assets));
+  return roh.buffer.slice(roh.byteOffset, roh.byteOffset + roh.byteLength) as ArrayBuffer;
+};
+const daten = lies("modelle.bin");
+const mimikdaten = lies("mimik.bin");
 
 describe("Regler", () => {
   it("sind die 37 des alten FaceMaker und dahinter die neuen in fester Reihenfolge", () => {
@@ -19,9 +24,9 @@ describe("Regler", () => {
       "hairLength", "hairWaves", "hairStrands", "hairVolume",
       "faceAge", "skinFreckles", "skinMoles", "skinScar", "faceAsymmetry", "hairGrey",
       "beardLength", "beardDensity", "beardShape", "originAfrican", "originEastAsian", "originSouthAsian", "hairCoils",
-      "hairBangs", "hairParting", "eyebrowsLength",
+      "hairBangs", "hairParting", "eyebrowsLength", "expression",
     ]);
-    expect(new Set(REGLER.map((r) => r.name)).size).toBe(57);
+    expect(new Set(REGLER.map((r) => r.name)).size).toBe(58);
   });
 
   it("stehen alle einmal im Bedienfeld und in der Hilfe, in ihrer Gruppe", () => {
@@ -75,6 +80,15 @@ describe("Regler", () => {
     expect(alle).toBeCloseTo(breiten.reduce((a, b) => a + b) / breiten.length);
   });
 
+  it("führen den Ausdruck ohne Sprung von Trauer über neutral zur Freude", () => {
+    const form = (expression: number, name: string) => gewichte({ ...standardwerte(), expression }).get(name) ?? 0;
+    expect(form(0.6, "mimik_trauer")).toBeCloseTo(1);
+    expect(form(0.7, "mimik_trauer")).toBeCloseTo(0.5);
+    expect(form(0.9, "mimik_freude")).toBeCloseTo(0.5);
+    expect(form(1, "mimik_freude")).toBeCloseTo(1);
+    expect(form(1, "mimik_trauer")).toBe(0);
+  });
+
   it("überschreiten zusammen keine Form", () => {
     const w = Object.fromEntries(REGLER.map((r) => [r.name, 1]));
     for (const [name, wert] of gewichte(w)) expect(wert, name).toBeLessThanOrEqual(1);
@@ -117,7 +131,7 @@ describe("Speichern", () => {
 
   it("liest alte Links, was damals fehlte, steht auf Standard", () => {
     const w = zufallswerte();
-    for (const anzahl of [37, 39, 41]) {
+    for (const anzahl of [37, 39, 41, 53, 57]) {
       const zurueck = ausLink(alsLink(w).slice(0, 2 * anzahl))!;
       REGLER.forEach((r, i) => expect(zurueck[r.name], r.name).toBeCloseTo(i < anzahl ? w[r.name] : r.standard, 3));
     }
@@ -132,7 +146,7 @@ describe("Speichern", () => {
 });
 
 describe("Netz", () => {
-  const netze = baueNetze(angaben, daten);
+  const netze = baueNetze(angaben, daten, mimik, mimikdaten);
   const position = () => Float32Array.from(netze.face.geometrie.getAttribute("position").array);
 
   it("kehrt nach einer Verformung in die Grundform zurück", () => {
@@ -159,6 +173,53 @@ describe("Netz", () => {
     expect(rechts).toBe(0);
   });
 
+  it("hebt bei Freude die Mundwinkel und senkt sie bei Trauer", () => {
+    const winkel = (expression: number) => {
+      netze.face.verforme(new Map());
+      const vorher = position();
+      netze.face.verforme(gewichte({ ...standardwerte(), faceGender: 0, expression }));
+      const nachher = position();
+      let [summe, zahl] = [0, 0];
+      for (let i = 0; i < vorher.length; i += 3) {
+        if (Math.abs(Math.abs(vorher[i]) - 0.15) > 0.02 || Math.abs(vorher[i + 1] + 0.345) > 0.02) continue;
+        summe += nachher[i + 1] - vorher[i + 1];
+        zahl++;
+      }
+      return summe / zahl;
+    };
+    expect(winkel(1)).toBeGreaterThan(0.01);
+    expect(winkel(0.8)).toBe(0);
+    expect(winkel(0.6)).toBeLessThan(-0.002);
+  });
+
+  it("öffnet bei Freude den Mund und zeigt dahinter Zähne, bei neutral bleiben sie verborgen", () => {
+    const g = netze.face.geometrie;
+    const index = g.getIndex()!.array;
+    // Vorderste Stelle in der Mitte zwischen den Lippen: Gehört sie zu einem Zahn?
+    const zahnVorn = (expression: number) => {
+      netze.face.verforme(gewichte({ ...standardwerte(), expression }));
+      const p = g.getAttribute("position").array;
+      let zaehne = 0;
+      for (let y = -0.4; y < -0.3; y += 0.002) {
+        let [vorn, zahn] = [-Infinity, false];
+        for (let i = 0; i < index.length; i += 3) {
+          const [a, b, c] = [index[i] * 3, index[i + 1] * 3, index[i + 2] * 3];
+          const x = 0.012;
+          const d = (p[b + 1] - p[c + 1]) * (p[a] - p[c]) + (p[c] - p[b]) * (p[a + 1] - p[c + 1]);
+          if (!d) continue;
+          const u = ((p[b + 1] - p[c + 1]) * (x - p[c]) + (p[c] - p[b]) * (y - p[c + 1])) / d;
+          const v = ((p[c + 1] - p[a + 1]) * (x - p[c]) + (p[a] - p[c]) * (y - p[c + 1])) / d;
+          const z = u * p[a + 2] + v * p[b + 2] + (1 - u - v) * p[c + 2];
+          if (u >= 0 && v >= 0 && u + v <= 1 && z > vorn) [vorn, zahn] = [z, i >= netze.face.zahnanfang];
+        }
+        zaehne += Number(zahn);
+      }
+      return zaehne;
+    };
+    expect(zahnVorn(1)).toBeGreaterThan(4);
+    for (const expression of [0, 0.2, 0.6, 0.8]) expect(zahnVorn(expression), String(expression)).toBe(0);
+  });
+
   it("hat nach jeder Verformung gültige Normalen", () => {
     for (const teil of KOERPER) {
       netze[teil].verforme(gewichte(zufallswerte()));
@@ -169,7 +230,7 @@ describe("Netz", () => {
 });
 
 describe("Frisur", () => {
-  const netze = baueNetze(angaben, daten);
+  const netze = baueNetze(angaben, daten, mimik, mimikdaten);
   // Ungefähr die Fläche der Haartextur, Bilder gibt es in diesem Test nicht.
   const frisur = new Frisur(netze.face, netze.shirt, (u, v) => Number(v > 0.62 + 0.18 * Math.max(0, 1 - Math.abs(u - 0.5) / 0.25)));
   const forme = (hairLength: number, hairWaves = 0, faceGender = 0.5, mehr = {}) => {
@@ -284,7 +345,7 @@ describe("Frisur", () => {
 });
 
 describe("Bart", () => {
-  const netze = baueNetze(angaben, daten);
+  const netze = baueNetze(angaben, daten, mimik, mimikdaten);
   // Vereinfachte Form: ein Streifen unter der Nase gehört zum Schnurrbart, das Kinn darunter zum Vollbart.
   const bart = new Bart(netze.face, netze.shirt, (u, v) =>
     [Number(Math.abs(u - 0.5) < 0.12 && v > 0.36 && v < 0.48), v > 0.45 ? 0 : 0.8], () => 1);

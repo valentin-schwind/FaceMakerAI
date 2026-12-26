@@ -31,6 +31,7 @@ SCHLAEFEN = [234, 454]
 AUSSEN = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 185, 40, 39, 37, 0, 267, 269, 270, 409]
 INNEN_OBEN = [191, 80, 81, 82, 13, 312, 311, 310, 415]
 INNEN_UNTEN = [95, 88, 178, 87, 14, 317, 402, 318, 324]  # jeweils gegenüber von INNEN_OBEN
+MUNDHOEHLE = [78, *INNEN_OBEN, 308, *reversed(INNEN_UNTEN)]
 LIPPEN = AUSSEN + [78, 308] + INNEN_OBEN + INNEN_UNTEN
 NASE = 1
 OVAL = [
@@ -49,13 +50,16 @@ BRAUEN = ([70, 63, 105, 66, 107, 55, 65, 52, 53, 46], [300, 293, 334, 296, 336, 
 AUGEN = (
     [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246],
     [263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466])
-# Je Zone in `relief`: wie breit ihre Schatten sind und wie viel kräftiger als im Rendering sie gelten
-WEITE_UND_KRAFT = {"nase": (0.14, 1.0), "augen": (0.14, 1.3), "wangen": (0.3, 1.6), "kinn": (0.2, 1.6)}
+# Je Zone in `relief`: wie breit ihre Schatten höchstens und mindestens sind und wie viel kräftiger als im Rendering sie gelten
+WEITE_UND_KRAFT = {
+    "nase": (0.14, 0.02, 1.0), "augen": (0.14, 0.02, 1.3), "wangen": (0.3, 0.02, 1.6), "kinn": (0.2, 0.02, 1.6),
+    "nasenfalten": (0.05, 0.004, 1.2)}
 # Zonen für `relief`, je Zone eine oder zwei Flächen
 RELIEF = {
     "nase": ([168, 193, 417, 245, 465, 129, 358, 98, 327, 2, 1, 49, 279],),
     "augen": ([70, 105, 107, 55, 193, 245, 121, 120, 119, 118, 117, 111, 35], [300, 334, 336, 285, 417, 465, 350, 349, 348, 347, 346, 340, 265]),
     "wangen": ([117, 118, 101, 206, 212, 214, 172, 58, 132, 123], [346, 347, 330, 426, 432, 434, 397, 288, 361, 352]),
+    "nasenfalten": ([107, 336, 465, 346, 425, 410, 186, 205, 117, 245],),
     "kinn": ([204, 424, 170, 395, 152, 18],),
 }
 
@@ -122,7 +126,7 @@ def frontal(punkte: np.ndarray) -> float:
     return min(links, rechts) / max(links, rechts, 1)
 
 
-def ueblicher_mund(bilder: list[Image.Image], punkte: np.ndarray) -> list[Image.Image]:
+def ueblicher_mund(bilder: list[Image.Image], punkte: np.ndarray, laecheln: float = 0) -> list[Image.Image]:
     """Bringt in Rendering, Tiefenkarte und Kantenvorlage extrem schmale oder breite Münder vor dem Bildmodell auf eine übliche Breite."""
     if frontal(punkte) < 0.2:  # am Rand des Gesichts würde das die Wange oder das Profil ausbeulen
         return bilder
@@ -131,7 +135,7 @@ def ueblicher_mund(bilder: list[Image.Image], punkte: np.ndarray) -> list[Image.
         return np.linalg.norm(punkte[paar[0]] - punkte[paar[1]])
 
     breite = abstand(MUNDWINKEL) / abstand(SCHLAEFEN)
-    ziel = min(max(breite, UEBLICH[0]), UEBLICH[1])
+    ziel = min(max(breite, UEBLICH[0]), UEBLICH[1] + 0.1 * laecheln)  # beim Lächeln ist ein breiter Mund üblich
     if abs(ziel - breite) < 0.005:
         return bilder
     mitte = punkte[MUNDWINKEL].mean(0)
@@ -141,12 +145,20 @@ def ueblicher_mund(bilder: list[Image.Image], punkte: np.ndarray) -> list[Image.
 
 
 def mund(ki: Image.Image, punkte_ki: np.ndarray, punkte: np.ndarray, spalt: float = 0.4) -> Image.Image:
-    """Setzt die Lippen des KI-Bilds auf die des Renderings. Ein geöffneter Mund wird enger, aber nicht umgestülpt."""
+    """Setzt die Lippen des KI-Bilds auf die des Renderings.
+
+    Ist der Mund dort geschlossen, wird ein geöffneter enger, aber nicht umgestülpt. Sonst öffnet er sich genauso weit, wenn das KI-Bild ihn offen zeigt.
+    """
     if frontal(punkte) < -0.1:  # im Profil sind die Landmarken der abgewandten Seite nur geraten
         return ki
     ziel = punkte.copy()
     mitte = (punkte[INNEN_OBEN] + punkte[INNEN_UNTEN]) / 2
+    offen = np.maximum(np.linalg.norm(punkte[INNEN_UNTEN] - punkte[INNEN_OBEN], axis=1) - 0.01 * np.ptp(punkte[SCHLAEFEN, 0]), 0)
+    ki_offen = np.linalg.norm(punkte_ki[INNEN_UNTEN] - punkte_ki[INNEN_OBEN], axis=1)
     halb = (punkte_ki[INNEN_UNTEN] - punkte_ki[INNEN_OBEN]) * spalt / 2
+    # Geschlossen gemalte Lippen ließen sich nur aufreißen, dahinter ist keine Mundhöhle.
+    weit = np.minimum(offen, 3 * ki_offen) / np.maximum(offen, 1e-6)
+    halb = np.where((offen > spalt * ki_offen)[:, None], (punkte[INNEN_UNTEN] - punkte[INNEN_OBEN]) / 2 * weit[:, None], halb)
     ziel[INNEN_OBEN], ziel[INNEN_UNTEN] = mitte - halb, mitte + halb
     return verzerre([ki], punkte_ki[LIPPEN], ziel[LIPPEN], punkte_ki[FEST])[0]
 
@@ -261,28 +273,32 @@ def relief(ki: Image.Image, punkte: np.ndarray, rendering: Image.Image, soll: np
         cv2.fillConvexPoly(maske, cv2.convexHull(p[ecken].round().astype(np.int32)), 1)
         return cv2.dilate(maske, np.ones((2 * round(rand * breite) + 1,) * 2, np.uint8))
 
-    def form(b: np.ndarray, p: np.ndarray, weite: float) -> np.ndarray:
+    def frei(fein: float) -> float:
+        """Abstand zu Lippen und Brauen. Feine Schatten übernähmen sonst deren Ränder als dunkle Linien."""
+        return 0.012 if fein >= 0.02 else 0.045
+
+    def form(b: np.ndarray, p: np.ndarray, weite: float, fein: float) -> np.ndarray:
         """Wie hell die Haut an jedem Punkt gegenüber ihrer weiten Umgebung ist, ohne Poren."""
         haut = flaeche(OVAL, p, 0)
         for ecken in (LIPPEN, *BRAUEN, *AUGEN):
             haut[flaeche(ecken, p, 0.012) > 0] = 0
         hell = np.repeat(np.log(b.mean(-1))[..., None], 2, -1)  # OpenCV ließe eine einzelne Farbebene weg
         haut = haut.astype(np.float32)
-        return (_verwischt(hell, haut, 0.02 * breite) - _verwischt(hell, haut, weite * breite))[..., 0]
+        return (_verwischt(hell, haut, fein * breite) - _verwischt(hell, haut, weite * breite))[..., 0]
 
     vorlage = np.array(rendering.convert("RGB")).astype(np.float32) + 1
     fehlt = np.zeros(bild.shape[:2], np.float32)
     for name, anteil in wo.items():
         if anteil <= 0:
             continue
-        weite, kraft = WEITE_UND_KRAFT[name]
+        weite, fein, kraft = WEITE_UND_KRAFT[name]
         zone = np.zeros(bild.shape[:2], np.float32)
         for ecken in RELIEF[name]:
             zone = np.maximum(zone, flaeche(ecken, punkte, 0.01))
         for ecken in (LIPPEN, *BRAUEN, *AUGEN):
-            zone[flaeche(ecken, punkte, 0.012) > 0] = 0
+            zone[flaeche(ecken, punkte, frei(fein)) > 0] = 0
         zone = cv2.GaussianBlur(zone, (0, 0), 0.25 * weite * breite if weite > 0.2 else 0.015 * breite)
-        fehlt += anteil * zone * (kraft * form(vorlage, soll, weite) - form(bild, punkte, weite))
+        fehlt += anteil * zone * (kraft * form(vorlage, soll, weite, fein) - form(bild, punkte, weite, fein))
     fehlt *= cv2.GaussianBlur(cv2.erode(flaeche(OVAL, punkte, 0), np.ones((9, 9), np.uint8)).astype(np.float32), (0, 0), 3)
     # Schatten auf Haut sind warm, Lichter fast weiß. Kräftige Lichter sähen nach Glanz aus.
     fehlt = np.where(fehlt > 0, 0.16 * np.tanh(fehlt / 0.16), np.maximum(fehlt, -0.5))[..., None]
@@ -409,7 +425,7 @@ def hautton(
     ziel[..., 1:] = np.maximum(ziel[..., 1:], (7.5, 9.5))
     faktor = np.clip(255 * cv2.cvtColor(ziel, cv2.COLOR_LAB2RGB)[0, 0] / wangen(bild, punkte), 0.5, 1.3) ** anteil
     frei = np.zeros(bild.shape[:2], np.uint8)
-    for ecken in AUGEN:
+    for ecken in (*AUGEN, MUNDHOEHLE):
         cv2.fillPoly(frei, [punkte[ecken].round().astype(np.int32)], 1)
     deckung = cv2.GaussianBlur(haut * (1 - frei).astype(np.float32), (0, 0), 2)[..., None]
     return Image.fromarray((bild * faktor ** deckung - 1).clip(0, 255).round().astype(np.uint8))
@@ -494,7 +510,8 @@ def freistellen(
         if anliegend is not None:
             innen[(kern > 0) & (anliegend > 0.3)] = 1
     if stoff is not None:
-        innen[cv2.erode(stoff, scheibe(2), borderValue=1) > 0.5] = 1
+        # Auch wo einzelne Haarspitzen auf ihm liegen, sonst entsteht an der Schulter ein Loch.
+        innen[cv2.erode(cv2.morphologyEx(stoff, cv2.MORPH_CLOSE, scheibe(12)), scheibe(2), borderValue=1) > 0.5] = 1
     band = cv2.dilate(kopf, scheibe(8))
     if haare is not None:
         band = np.maximum(band, cv2.dilate((haare > 0.5).astype(np.uint8), scheibe(45)))

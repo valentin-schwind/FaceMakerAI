@@ -1,6 +1,7 @@
 /** Das 3D-Gesicht: Laden, Verformen, Bemalen, Kamera und Ausgabe von Bildern. */
 
 import {
+  BufferAttribute,
   CanvasTexture, Color, MeshBasicMaterial, DirectionalLight, DoubleSide, FrontSide, LinearSRGBColorSpace, Mesh, NoColorSpace, PerspectiveCamera,
   DataTexture, DataUtils, DepthTexture, HalfFloatType, LinearFilter, Matrix4, RGBAFormat, Texture, NearestFilter, Raycaster, Scene, WebGLRenderTarget, ShaderMaterial, UniformsLib, UniformsUtils, Vector2, Vector3, WebGLRenderer, PCFShadowMap,
   SRGBColorSpace, Group, MeshStandardMaterial, PlaneGeometry, CustomBlending, OneFactor, ZeroFactor,
@@ -195,6 +196,8 @@ export class Gesichtsszene {
   private readonly weich = { value: 1 };
   /** Ob Barthaare das KI-Bild auf Haut und Hintergrund prüfen, siehe `haarPruefen` im Shader. */
   private readonly bartPruefen = { value: 0 };
+  /** Wie weit der Mund jetzt und im KI-Bild offen ist und wie stark die Nase gerümpft ist. */
+  private readonly mund = { mundOffen: { value: 0 }, kiMund: { value: 0 }, ekel: { value: 0 } };
   private readonly nurHals = { value: false };
   private readonly masken = {} as Record<Teil, ShaderMaterial>;
   private kiZiel = 0;
@@ -232,28 +235,36 @@ export class Gesichtsszene {
     this.bartflaeche = neueFlaeche(wuchs.width, wuchs.height);
     this.bart = new Bart(this.netze.face, this.netze.shirt, this.liesBartform(), this.haardeckung);
     for (const teil of TEILE) this.baueTeil(teil);
+    // In der offenen Mundhöhle sind keine Farben der Haut, sonst bekämen die Zähne Lippenstift.
+    this.nurFarbe.onBeforeCompile = (s) => {
+      s.uniforms.mundOffen = this.mund.mundOffen;
+      s.vertexShader = `attribute float mund;\nvarying float vMund;\n${s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvMund = mund;")}`;
+      s.fragmentShader = `uniform float mundOffen;\nvarying float vMund;\n${s.fragmentShader.replace("void main() {", "void main() {\nif (mundOffen > 0.06 && vMund > 0.35) discard;")}`;
+    };
     this.baueKulissen();
     this.setzeLicht("rechts");
   }
 
   static async lade(leinwand: HTMLCanvasElement, fortschritt: (anteil: number) => void): Promise<Gesichtsszene> {
     let fertig = 0;
-    const gesamt = TEXTUREN.length + 2;
+    const gesamt = TEXTUREN.length + 4;
     const hole = async (pfad: string) => {
       const antwort = await fetch(`assets/${pfad}`);
       if (!antwort.ok) throw new Error(`${pfad}: ${antwort.status}`);
       return antwort;
     };
     const zaehle = <T>(p: Promise<T>) => p.then((x) => (fortschritt(++fertig / gesamt), x));
-    const [angaben, daten, ...bilder] = await Promise.all([
+    const [angaben, daten, mimik, mimikdaten, ...bilder] = await Promise.all([
       zaehle(hole("modelle.json").then((a) => a.json())),
       zaehle(hole("modelle.bin").then((a) => a.arrayBuffer())),
+      zaehle(hole("mimik.json").then((a) => a.json())),
+      zaehle(hole("mimik.bin").then((a) => a.arrayBuffer())),
       ...TEXTUREN.map((n) =>
         zaehle(hole(`texturen/${n}.webp`).then((a) => a.blob()).then((b) => createImageBitmap(b))
           .then((b) => (n.startsWith("hair_") ? belebeAnsatz(b) : b)))),
     ]);
     const nachName = new Map(TEXTUREN.map((n, i) => [n, bilder[i] as ImageBitmap]));
-    return new Gesichtsszene(leinwand, baueNetze(angaben, daten as ArrayBuffer), nachName);
+    return new Gesichtsszene(leinwand, baueNetze(angaben, daten as ArrayBuffer, mimik, mimikdaten as ArrayBuffer), nachName);
   }
 
   setzeWerte(werte: Werte): void {
@@ -265,6 +276,8 @@ export class Gesichtsszene {
     this.werte = werte;
     const g = gewichte(werte);
     for (const teil of KOERPER) this.netze[teil].verforme(g);
+    this.mund.mundOffen.value = g.get("mund_offen") ?? 0;
+    this.mund.ekel.value = g.get("mimik_ekel") ?? 0;
     this.frisur.forme(werte, g);
     this.bart.forme(werte, g);
     this.meshes.hair.visible = werte.hairLength > 0;
@@ -420,6 +433,7 @@ export class Gesichtsszene {
     this.seiteDa.fill(0);
     this.seiteGilt.fill(false); // die Seiten gehörten zum vorigen Bild
     this.kiStand = JSON.stringify(form);
+    this.mund.kiMund.value = gewichte(form).get("mund_offen") ?? 0;
     this.kiFrisur = [trachtVon(form), this.kiFrisur[0] || trachtVon(form)];
     ki.kiGeloest.value = this.kiFrisur.map((f) => Number(f !== trachtVon(this.werte ?? form)));
     neu(ki.tKi.value, this.alsTextur(portraet));
@@ -781,6 +795,15 @@ export class Gesichtsszene {
       }));
       mesh.name = teil;
       gruppe.add(mesh);
+      if (teil === "face") {
+        // Die Zähne bekommen ein eigenes Material, in der Textur der Haut ist kein Platz für sie.
+        const index = geometrie.getIndex()!.array;
+        const zaehne = geometrie.clone().setIndex(new BufferAttribute(index.slice(this.netze.face.zahnanfang), 1));
+        geometrie.setIndex(new BufferAttribute(index.slice(0, this.netze.face.zahnanfang), 1));
+        const weiss = new Mesh(zaehne, new MeshStandardMaterial({ color: 0xe8dfd0, metalness: 0, roughness: 0.3 }));
+        weiss.name = "teeth";
+        if (this.mund.mundOffen.value > 0) gruppe.add(weiss);
+      }
     }
     return (await new GLTFExporter().parseAsync(gruppe, { binary: true })) as ArrayBuffer;
   }
@@ -818,7 +841,7 @@ export class Gesichtsszene {
     material.uniforms.weich = this.weich;
     material.uniforms.tFarbe = { value: this.texturen[teil] };
     material.uniforms.tRelief = { value: relief };
-    Object.assign(material.uniforms, this.ki, { tKiFarbe: this.kiFarben[teil] });
+    Object.assign(material.uniforms, this.ki, this.mund, { tKiFarbe: this.kiFarben[teil] });
     material.uniforms.haarPruefen = teil === "beard" || teil === "face" ? this.bartPruefen : { value: 1 };
     this.masken[teil] = new ShaderMaterial({
       vertexShader: MASKE_VERTEX, fragmentShader: MASKE_FRAGMENT, side: DoubleSide, defines: m.defines, uniforms: { tHaarform: this.ki.tHaarform, nurHals: this.nurHals },

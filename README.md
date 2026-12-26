@@ -1,6 +1,6 @@
 # FaceMakerAI
 
-Nachfolger von [FaceMaker](https://github.com/valentin-schwind/facemaker): Gesichter mit 57 Reglern gestalten,
+Nachfolger von [FaceMaker](https://github.com/valentin-schwind/facemaker): Gesichter mit 58 Reglern gestalten,
 als 3D-Modell und als realistisches KI-Gesicht zu denselben Werten.
 
 - **3D-Modell:** läuft komplett im Browser und reagiert sofort. Form und Aussehen entsprechen dem alten FaceMaker.
@@ -59,8 +59,10 @@ Anmeldung gibt es nicht.
 ### Wie das KI-Gesicht entsteht
 
 Die Seite schickt das gerenderte Gesicht und seine Tiefenkarte an den Server. Stable Diffusion XL (RealVisXL Lightning)
-macht daraus in sechs Schritten ein Foto von 896 × 1120 Punkten und zeichnet das Bild von vorn danach in drei Schritten
-noch einmal leicht nach. Erst dabei entstehen Poren und einzelne Haare. Die Tiefenkarte hält die Kopfform fest, die Kanten
+macht daraus in sechs Schritten ein Foto. Von vorn entsteht es zuerst mit 640 × 800 Punkten, denn in voller Größe hält sich das
+Modell zu eng an die glatte Haut des Renderings, und das Gesicht wirkt wie Plastik. Danach zeichnet es das Bild in drei Schritten
+mit 896 × 1120 Punkten noch einmal leicht nach. Erst dabei entstehen Poren und einzelne Haare. Offenes Haar beginnt zwei
+Schritte später als das Gesicht, sonst wird die Frisur schmaler als eingestellt. Die Tiefenkarte hält die Kopfform fest, die Kanten
 des Renderings Mund, Brauen und Lider. Alle Merkmale stehen zusätzlich in einem Satz. Zwischen zwei Stufen eines Reglers
 werden die Textvektoren gemischt, so ändert sich das Bild stufenlos (`beschreibungen` in `server/bildmodell.py`). Nahe den
 Enden der Formregler darf sich das Bild weniger vom Rendering lösen, sonst zieht das Modell ungewöhnliche Formen zum
@@ -131,10 +133,25 @@ alten Modelle.
 Es sind Mittelwerte, innerhalb jeder Gruppe unterscheiden sich Gesichter stark. Dazu kommen die Vorstellungen, die das
 Bildmodell selbst mitbringt. Vor einer Studie sollten die Regler deshalb an echten Gesichtern geprüft werden.
 
+### Ausdruck
+
+Ein Regler führt durch die fünf Basisemotionen: Wut, Ekel, Angst, Trauer, neutral, Freude. Trauer und Freude liegen neben
+neutral, dazwischen gibt es also jedes leichte Lächeln und jeden etwas traurigen Blick. Wut, Ekel und Angst erreicht man nur
+über die Nachbarstufen, zwei Emotionen zugleich lassen sich nicht frei mischen.
+
+Das alte Modell hat dafür keine Formen. Die Muskelbewegungen und die Zähne stammen aus dem
+[ICT Face Model Light](https://github.com/ICT-VGL/ICT-FaceKit) (MIT-Lizenz), das auf Scans echter Gesichter beruht.
+`tools/mimik_uebertragen.py` überträgt sie auf unser Netz, dort steht auch, aus welchen „Action Units“ (Ekman und Friesen) sich
+jede Emotion zusammensetzt. Diese Mischung ist nach Augenschein gewählt. Vor einer Studie sollten Betrachter prüfen, ob sie die
+Emotionen richtig erkennen. Bei Freude und Angst geht der Mund auf, bei den anderen bleibt er geschlossen.
+
+Das Bildmodell übernimmt den Ausdruck aus Form und Text. Die Falten der gerümpften Nase glättet es weg, der Server überträgt sie
+deshalb vom Rendering (`nasenfalten` in `server/angleichen.py`).
+
 ### Unterschiede zum alten FaceMaker
 
 - Das Fenster „Haare“ mit Haarlänge, Wellen, Krause, Strähnen, Volumen, Pony und Scheitel ist neu. Links und Dateien von früher gelten weiter, das Haar ist dort zurückgekämmt.
-- Neu sind auch die Fenster „Alter und Haut“, „Bart“ und „Herkunft“ sowie die Regler „Graue Haare“ und „Brauenlänge“. Das Alter beginnt bei 20 Jahren,
+- Neu sind auch die Fenster „Alter und Haut“, „Bart“ und „Herkunft“ sowie die Regler „Graue Haare“, „Brauenlänge“ und „Ausdruck“. Das Alter beginnt bei 20 Jahren,
   30 Jahre entspricht dem bisherigen Gesicht. Gruppen lassen sich am Titel auf- und zuklappen.
 - Die Schattierung folgt der Verformung. Früher blieb sie bei jeder Form die des Durchschnittsgesichts.
 - Haarfarben gehen ohne durchscheinende Haut ineinander über.

@@ -20,6 +20,10 @@ attribute vec3 kiNormale1;
 #ifndef HAAR
 attribute vec2 hals;
 #endif
+#ifdef HAUT
+attribute float mund;
+varying vec3 vMund; // Ort in der Breite und Höhe und wie tief die Stelle im Mund liegt
+#endif
 uniform mat4 kiMatrix;
 uniform vec3 kiOrt;
 uniform mat4 kiSeiteMatrix[2];
@@ -64,6 +68,9 @@ void main() {
     #endif
   #else
     vHals = hals;
+  #endif
+  #ifdef HAUT
+    vMund = vec3(position.xy, mund);
   #endif
 }`;
 
@@ -114,6 +121,11 @@ varying float vStelle;
 
 // Wie viel von dieser Stelle aus einem der KI-Bilder kommt.
 float kiBelegt = 0.0;
+#ifdef HAUT
+// 1 in der offenen Mundhöhle. Ihre Wand hat keine brauchbare Richtung und nicht die Farbe von Haut, deshalb gilt das Bild
+// dort überall, wo nichts davor liegt.
+float imMund = 0.0;
+#endif
 #ifdef HAAR
 // Wie sicher eines der Bilder an der Stelle dieser Strähne Haut, Stoff oder Hintergrund zeigt.
 float kiKahl = 0.0;
@@ -259,6 +271,9 @@ vec3 kiVonDerSeite(sampler2D portraet, sampler2D tiefe, vec4 p, float zugewandt,
     w *= 1.0 - AB_ANSATZ * smoothstep(dicht, dicht + 0.08, min(zuHell.r, min(zuHell.g, zuHell.b)));
   #endif
   w *= smoothstep(0.1, 0.5, zugewandt);
+  #ifdef HAUT
+    w = mix(w, anteil * ki.a * kiFrei(tiefe, ort, p.w), imMund);
+  #endif
   kiBelegt = max(kiBelegt, w);
   return mix(bisher, kiUmfaerben(ki.rgb, texture2D(tKiFarbe[0], vUv).rgb, farbe, modell, vec3(1.0)), w);
 }
@@ -309,6 +324,9 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
     w *= mix(1.0, sichtbar, max(geloest, smoothstep(0.7, 3.0, kiSchraeg)));
     w *= 1.0 - vHals.x * smoothstep(1.0, 9.0, kiSchraeg);
     w *= mix(1.0, frontal, smoothstep(2.0, 16.0, kiSchraeg));
+    #ifdef HAUT
+      w = mix(w, ki.a * mix(1.0, kiFrei(tiefe, ort, p.w), smoothstep(0.7, 3.0, kiSchraeg)), imMund);
+    #endif
     vec3 vorher = texture2D(alteFarbe, vUv).rgb;
     #ifdef HAAR
       // Zwischen losen Haaren zeigt das Porträt Hintergrund oder Stoff. Was viel heller oder kühler ist als erwartet, ist
@@ -350,6 +368,9 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
       }
       ersatz = max(ersatz, 0.72 * innen.rgb / innen.a * (1.0 - haar) * (1.0 - vHals.x) * smoothstep(0.23, 0.28, abs(ort.x - 0.5)));
     #endif
+    #ifdef HAUT
+      ersatz = mix(ersatz, modell, imMund);
+    #endif
     return vec4(mix(ersatz, ki.rgb, w), w);
   #endif
 }
@@ -372,6 +393,29 @@ vec3 relief(vec3 n) {
 #endif
 
 #ifdef HAUT
+varying vec3 vMund;
+uniform float mundOffen;
+uniform float kiMund; // so weit war er im KI-Bild offen
+uniform float ekel;
+
+/** Gerümpfte Nase: schräge Falten an ihrem Rücken und eine von den Flügeln zum Mund. So fein ist das Netz nicht. */
+float nasenfalten() {
+  float x = abs(vMund.x), y = vMund.y;
+  float seite = exp(-pow((x - 0.05) / 0.035, 2.0) - pow((y + 0.01) / 0.05, 2.0));
+  float mitte = exp(-pow(x / 0.05, 2.0) - pow((y - 0.045) / 0.025, 2.0));
+  float schraeg = pow(0.5 + 0.5 * sin(170.0 * (y - 0.75 * x)), 2.0);
+  float quer = pow(0.5 + 0.5 * sin(210.0 * y), 2.0);
+  float t = clamp((-0.13 - y) / 0.17, 0.0, 1.0);
+  float furche = exp(-pow((x - mix(0.115, 0.185, t * t)) / 0.016, 2.0)) * smoothstep(0.0, 0.2, t) * smoothstep(1.0, 0.6, t);
+  return ekel * (0.32 * seite * schraeg + 0.25 * mitte * quer + 0.3 * furche);
+}
+
+/** Zähne (2) oder die dunkle Mundhöhle dahinter (1). Weiter hinten und zu den Lippen hin wird es dunkler. */
+vec3 mundhoehle(vec3 n, vec3 v, float tiefe) {
+  vec3 zahn = vec3(0.6, 0.53, 0.44) * (0.45 + 0.55 * max(dot(n, v), 0.0)) * (1.0 - smoothstep(0.004, 0.016, vMund.x * vMund.x) * 0.8);
+  return mix(vec3(0.03, 0.008, 0.006), zahn, step(1.5, tiefe));
+}
+
 const vec3 WEICH = vec3(0.75, 0.375, 0.1875);
 const float RAUHEIT = 0.185;
 const float FARBE = 0.6275;
@@ -433,6 +477,9 @@ void main() {
     farbe = (farbe * (0.75 * matt + 2.0 * UMGEBUNG) + (0.22 * farbe + 0.012) * streif) * vHaar.w * vHaar.w * 1.35;
   #elif defined(HAUT)
     farbe = farbe * (matt + UMGEBUNG * FARBE) + spitze * textur.r;
+    if (ekel > 0.0) farbe *= 1.0 - nasenfalten() * vec3(0.85, 1.0, 1.05);
+    imMund = smoothstep(0.2, 0.5, vMund.z) * min(1.0, 8.0 * mundOffen);
+    if (imMund > 0.0) farbe = mix(farbe, mundhoehle(n, v, vMund.z), imMund);
   #elif defined(METALL)
     farbe *= matt + UMGEBUNG + spitze;
   #else
@@ -476,6 +523,9 @@ void main() {
         // Die Kantenglättung kennt nur wenige Stufen, ein feines Muster (interleaved gradient noise) verdeckt sie.
         if (deckung < 1.0) deckung += 0.25 * (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5);
         bild.a = mix(1.0, clamp(deckung, 0.0, 1.0), weich * kiAnteil);
+      #endif
+      #ifdef HAUT // geht der Mund erst nach dem KI-Bild auf, klebten sonst dessen Lippen in der Öffnung
+        ki.rgb = mix(ki.rgb, modell, imMund * smoothstep(0.05, 0.3, mundOffen - kiMund));
       #endif
       bild.rgb = mix(bild.rgb, ki.rgb, kiAnteil);
     #endif

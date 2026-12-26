@@ -55,6 +55,11 @@ export function herkunft(w: Werte): [string, number][] {
   return Object.keys(HERKUNFT).map((n) => [n, w[n] / Math.max(1, summe)]);
 }
 
+/** Stufen des Ausdrucks. Ihre Muskelbewegungen (`mimik_…`, `offen_…`) stehen in `tools/mimik_uebertragen.py`. */
+export const AUSDRUCK = ["wut", "ekel", "angst", "trauer", null, "freude"];
+/** Bei diesen Stufen geht der Mund auf. */
+const MUND_OFFEN = ["angst", "freude"];
+
 /** Verschiebt nur eine Gesichtshälfte: `links` und `rechts` im Bild. */
 export const SEITE = /^(.*)\|(links|rechts)$/;
 const SCHIEF: Record<string, number> = {
@@ -95,6 +100,18 @@ export function gewichte(werte: Werte): Map<string, number> {
   };
   dazu(ALTERSFORM, gealtert(werte));
   for (const [name, anteil] of herkunft(werte)) dazu(HERKUNFT[name], anteil);
+  const [stufe, anteil] = zwischenStufen(werte.expression, AUSDRUCK.length);
+  let offen = 0;
+  for (const [name, teil] of [[AUSDRUCK[stufe], 1 - anteil], [AUSDRUCK[stufe + 1], anteil]] as const) {
+    if (!name) continue;
+    setze(`mimik_${name}`, teil);
+    // Schwach bleibt der Mund zu, ein leichtes Lächeln zeigt noch keine Zähne.
+    if (MUND_OFFEN.includes(name)) {
+      setze(`offen_${name}`, teil ** 2);
+      offen += teil ** 2;
+    }
+  }
+  setze("mund_offen", offen);
   dazu(SCHIEF, werte.faceAsymmetry);
   return g;
 }

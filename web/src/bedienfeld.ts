@@ -11,7 +11,7 @@ export const ANORDNUNG: Record<"links" | "rechts", [Gruppe, string[]][]> = {
     ["eyebrows", ["eyebrowsShape", "eyebrowsColor", "eyebrowsLine", "eyebrowsLength"]],
     ["jaw", ["jawShape", "jawChin", "jawLength", "cheeksBone"]],
     ["outerface", ["earSize", "throatSize", "foreheadHeight"]],
-    ["general", ["faceStyle", "skinDetails", "skinColor", "faceGender"]],
+    ["general", ["expression", "faceStyle", "skinDetails", "skinColor", "faceGender"]],
     ["origin", ["originAfrican", "originEastAsian", "originSouthAsian"]],
   ],
   rechts: [

@@ -1,5 +1,5 @@
 /**
- * Alle Regler als Daten: die 37 des alten FaceMaker und dahinter die neuen für Frisur, Alter, Haut, Bart und Herkunft.
+ * Alle Regler als Daten: die 37 des alten FaceMaker und dahinter die neuen für Frisur, Alter, Haut, Bart, Herkunft und Ausdruck.
  *
  * Namen, Reihenfolge der Enden und Wertebereich (0 bis 1) sind dieselben wie im alten FaceMaker,
  * damit gespeicherte Gesichter aus dem alten Datensatz weiter passen.
@@ -108,6 +108,8 @@ const BART = blick(1.57, 0, 8.5, -30);
 export const STANDARDALTER = 1 / 6;
 /** Etwas rechts der Mitte, so lag der Scheitel vor dem Regler. */
 const SCHEITELSTANDARD = 0.7;
+/** Neutral ist die fünfte von sechs Stufen. */
+const OHNE_AUSDRUCK = 0.8;
 const OHNE_STARK = [t("ohne", "none"), t("stark", "strong")];
 
 export const REGLER: Regler[] = [
@@ -249,10 +251,14 @@ export const REGLER: Regler[] = [
     [t("links", "left"), t("Mitte", "middle"), t("rechts", "right")], SCHEITELSTANDARD, blick(1.57, 0.3, 9.25, 10)),
   besonders("eyebrows", "eyebrowsLength", t("Brauenlänge", "Eyebrows Length"),
     [t("kurz", "short"), t("lang", "long")], 0.5, BRAUEN),
+  // Trauer und Freude liegen links und rechts neben neutral, so führt ein Weg stufenlos von traurig bis lächelnd.
+  besonders("general", "expression", t("Ausdruck", "Expression"), [
+    t("Wut", "anger"), t("Ekel", "disgust"), t("Angst", "fear"), t("Trauer", "sadness"), t("neutral", "neutral"), t("Freude", "joy"),
+  ], OHNE_AUSDRUCK, blick(1.57, 0, 8, 0)),
 ];
 
-/** So viele Regler hatten frühere Links: vor der Frisur, mit Länge und Wellen, mit der ganzen Frisur, mit Alter bis Herkunft. */
-const ALTE_REGLER = [37, 39, 41, 53];
+/** So viele Regler hatten frühere Links: vor der Frisur, mit Länge und Wellen, mit der ganzen Frisur, mit Alter bis Herkunft, mit Krause bis Brauenlänge. */
+const ALTE_REGLER = [37, 39, 41, 53, 57];
 
 export const REGLER_NACH_NAME = new Map(REGLER.map((r) => [r.name, r]));
 
