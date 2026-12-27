@@ -10,7 +10,7 @@ from PIL import Image
 
 import angleichen
 from app import baue_app
-from bildmodell import MITTE, STANDARD, STUFEN, anteil_extrem, beschreibungen, ekel, helle_haut, kantenbild, schattenzonen, staerke_ausdruck
+from bildmodell import MITTE, STANDARD, STUFEN, anteil_extrem, beschreibungen, ekel, fototext, helle_haut, kantenbild, schattenzonen, staerke_ausdruck
 
 
 class Attrappe:
@@ -366,3 +366,25 @@ def test_schnurrbart_liegt_nur_am_mund():
     haare[230:250, 140:260] = haare[230:250, 20:60] = 1
     neu = np.array(angleichen.schnurrbart(ki, punkte, start, haare, 1.0)).astype(int)
     assert neu[240, 200].mean() < 60 and neu[240, 40].mean() > 160 and neu[300, 200].mean() > 160
+
+
+def test_fototext_beschreibt_echte_haut_und_behaelt_die_merkmale():
+    satz, _ = beschreibungen({**STANDARD, "faceGender": 1, "expression": 0.6})[0]
+    foto = fototext(satz)
+    assert foto.startswith("RAW photo") and "30 year old" in foto and "pores" in foto
+    assert "sad" in foto and "eyes" in foto and "background" not in foto and "clean-shaven" not in foto
+
+
+def test_schaerfe_hebt_kanten_hervor_ohne_glatte_flaechen_zu_aendern():
+    bild = np.full((40, 1152, 3), 120, np.uint8)
+    bild[:, 576:] = 140
+    neu = np.array(angleichen.schaerfe(Image.fromarray(bild), 1.0)).astype(int)
+    assert np.ptp(neu[20]) > 20 and np.all(neu[:, :500] == 120)
+
+
+def test_nur_feines_behaelt_licht_und_farbe():
+    zufall = np.random.default_rng(0)
+    vorher = np.full((200, 200, 3), (150, 110, 90), np.uint8)
+    hart = (vorher * 1.4 + zufall.normal(0, 8, (200, 200, 1))).clip(0, 255).astype(np.uint8)
+    neu = np.array(angleichen.nur_feines(Image.fromarray(hart), Image.fromarray(vorher), None, np.ones((200, 200), np.float32)))
+    assert np.abs(neu.mean((0, 1)) - (150, 110, 90)).max() < 2 and neu.std((0, 1)).min() > 5
