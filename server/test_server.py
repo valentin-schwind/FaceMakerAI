@@ -10,7 +10,7 @@ from PIL import Image
 
 import angleichen
 from app import baue_app
-from bildmodell import MITTE, STANDARD, STUFEN, anteil_extrem, beschreibungen, ekel, kantenbild, schattenzonen, staerke_ausdruck
+from bildmodell import MITTE, STANDARD, STUFEN, anteil_extrem, beschreibungen, ekel, helle_haut, kantenbild, schattenzonen, staerke_ausdruck
 
 
 class Attrappe:
@@ -114,6 +114,15 @@ def test_beschreibungen_nennen_die_merkmale():
 def test_staerke_des_ausdrucks():
     werte = [staerke_ausdruck({"expression": x}) for x in (0, 0.6, 0.7, 0.8, 0.9, 1)]
     assert werte == pytest.approx([1, 1, 0.5, 0, 0.5, 1]) and staerke_ausdruck({}) == 0
+
+
+def test_dunkle_haut_zeigt_dieselben_linien_wie_helle():
+    def linien(haut: int) -> int:
+        bild = np.full((200, 200, 3), haut, np.uint8)
+        bild[80:100, 60:140] = haut * 0.7  # eine Braue
+        return int((np.array(kantenbild(helle_haut(Image.fromarray(bild), np.ones((200, 200), np.float32)))) > 0).sum())
+
+    assert linien(110) > 100 and linien(45) == pytest.approx(linien(110), rel=0.1)
 
 
 def test_ekel_gilt_nur_auf_seiner_stufe():

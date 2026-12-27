@@ -32,6 +32,7 @@ BREITE = 896
 # hält sich das Modell zu eng an die glatte Haut des Renderings, das Gesicht wirkt dann wie Plastik.
 ENTWURF = 640
 TEXTE = 1000  # so viele Textvektoren bleiben im Speicher, jeder braucht etwa 0,3 MB
+HAUT_HELL = 100  # so hell ist helle Haut im Rendering
 TIEFE, KANTEN = 1, 3  # so heißen die Vorgaben im ControlNet
 
 # Beschreibungen an den Stufen der Regler. Dazwischen werden die Textvektoren gemischt, nicht die Wörter
@@ -249,6 +250,19 @@ def kantenbild(
     return Image.fromarray(kanten).convert("RGB")
 
 
+def helle_haut(bild: Image.Image, haut: np.ndarray) -> Image.Image:
+    """Hellt dunkle Haut für `kantenbild` auf. Sonst fehlen dort Brauen, Nase und Mund, und der Ausdruck kommt nicht an."""
+    punkte = np.array(bild.convert("RGB")).astype(np.float32)
+    innen = cv2.erode((haut > 0.9).astype(np.uint8), np.ones((9, 9), np.uint8)).astype(np.float32)
+    if innen.sum() < 100:
+        return bild
+    kraft = HAUT_HELL / max(float(np.median(punkte.mean(-1)[innen > 0])), 1.0)
+    if kraft <= 1:
+        return bild
+    deckung = cv2.GaussianBlur(innen, (0, 0), 3)[..., None]
+    return Image.fromarray((punkte * (1 + (kraft - 1) * deckung)).clip(0, 255).round().astype(np.uint8))
+
+
 def verwische(bild: Image.Image, maske: np.ndarray, radius: float) -> Image.Image:
     """Zeichnet nur weich, wo die Maske deckt."""
     punkte = np.array(bild.convert("RGB")).astype(np.float32)
@@ -334,6 +348,10 @@ class Bildmodell:
         rendering, umriss = lies(bild, "RGB"), lies(tiefe, "RGB")
         linien = lies(linien, "RGB") if linien is not None else rendering
         maske = np.array(lies(haare, "L")).astype(np.float32) / 255 if haare is not None else None
+        haut = (np.array(umriss.convert("L")) > 2).astype(np.float32)
+        for andere in (maske, np.array(lies(stoff, "L")).astype(np.float32) / 255 if stoff is not None else None):
+            haut = haut if andere is None else haut * (1 - andere)
+        linien = helle_haut(linien, haut)
         # Die Strähnen des Renderings sind dicker als Haare. Offenes Haar soll nur Farbe, Form und Verlauf von ihnen haben,
         # auch keine Kanten. Sonst malt das Modell sie Strich für Strich nach, und das Bild sieht gezeichnet aus.
         offen = maske if werte.get("hairLength", 0) > 0 else None
@@ -454,9 +472,6 @@ class Bildmodell:
             ki = male(
                 start.resize(klein, Image.Resampling.LANCZOS), staerke, e.schritte, vorgaben(tiefe, linien, klein), halten=halten)
             ki = ki.resize(groesse, Image.Resampling.LANCZOS)
-        haut = (np.array(umriss.convert("L")) > 2).astype(np.float32)
-        for andere in (maske, np.array(lies(stoff, "L")).astype(np.float32) / 255 if stoff is not None else None):
-            haut = haut if andere is None else haut * (1 - andere)
         if seite:
             ki = angleichen.ton(ki, start, haut)
             if gekaemmt is not None:

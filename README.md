@@ -147,7 +147,8 @@ Emotionen richtig erkennen. Bei Freude, Ekel und Angst geht der Mund auf, bei de
 
 Das Bildmodell übernimmt den Ausdruck aus Form und Text. Sein zweiter Durchgang glättet Ekel und Trauer wieder, dort darf er
 deshalb weniger ändern. Die Falten der gerümpften Nase überträgt der Server zusätzlich aus dem ersten Durchgang (`nasenfalten`
-in `server/angleichen.py`).
+in `server/angleichen.py`). Dunkle Haut hellt er für die Kantenvorlage auf (`helle_haut` in `server/bildmodell.py`), sonst fehlen
+dort Brauen, Nase und Mund. Bei Männern bewegen sich die Brauen etwas anders (`mann_…`), weil sie tiefer sitzen und dichter sind.
 
 ### Unterschiede zum alten FaceMaker
 
