@@ -522,7 +522,7 @@ class Bildmodell:
                         ki = angleichen.relief(ki, punkte_ki, entwurf, punkte_entwurf, {"nasenfalten": 0.9 * geruempft})
                     # Bei Männern malt auch der Entwurf keine, dort kommen sie aus dem Rendering.
                     ki = angleichen.relief(
-                        ki, punkte_ki, rendering, punkte, {"nasenfalten": 0.8 * geruempft * werte.get("faceGender", 0.5)})
+                        ki, punkte_ki, rendering, punkte, {"nasenfalten": 0.55 * geruempft * werte.get("faceGender", 0.5)})
             if punkte_ki is not None:
                 ki = angleichen.poren(ki, punkte_ki, haut, float(np.interp(werte.get("skinDetails", 0.5), (0, 0.5, 1), (0.35, 1, 2))))
         if flecken is not None:
