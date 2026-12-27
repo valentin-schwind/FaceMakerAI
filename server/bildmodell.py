@@ -433,7 +433,8 @@ class Bildmodell:
         if alt > 0:
             jung = self._textvektor({**werte, "faceAge": STANDARDALTER})
             betont = float(np.interp(alt, (0.6, 1), e.text_betont)) * reif
-            worte, ganzes, foto = (a + betont * (a - j) for a, j in zip((worte, ganzes, foto), jung))
+            worte, ganzes = (a + betont * (a - j) for a, j in zip((worte, ganzes), jung))
+            foto = foto + 0.2 * reif * (foto - jung[2])  # mehr macht die Haut hart und fleckig
             # Falten nur als weiche Schatten, als Striche sähen sie wie auf junge Haut gemalt aus.
             weite = float(np.interp(alt, (0, 0.6, 1), (0.3, *e.falten_weich)))
             start = verwische(start, np.ones((start.height, start.width), np.float32), weite)
@@ -598,6 +599,8 @@ class Bildmodell:
             geruempft = ekel(werte)
             if punkte_ki is not None and geruempft:  # die Falten der gerümpften Nase malt keines der Modelle von selbst
                 ki = angleichen.relief(ki, punkte_ki, rendering, punkte, {"nasenfalten": geruempft})
+            if stoff is not None:  # der Rand unten bleibt stehen, dort muss schon jetzt der richtige Pullover liegen
+                ki = Image.composite(rendering, ki, lies(stoff, "L"))
             entwurf = ki
             freiheit = float(np.interp(details, (0, 0.5, 1), e.foto)) * zwischen((1.0, e.foto_ekel), geruempft)
             ki = fotografiere(ki, klein, freiheit, e.schritte_foto)
