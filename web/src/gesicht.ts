@@ -58,7 +58,7 @@ export function herkunft(w: Werte): [string, number][] {
 /** Stufen des Ausdrucks. Ihre Muskelbewegungen (`mimik_…`, `offen_…`) stehen in `tools/mimik_uebertragen.py`. */
 export const AUSDRUCK = ["wut", "ekel", "angst", "trauer", null, "freude"];
 /** Bei diesen Stufen geht der Mund auf. */
-const MUND_OFFEN = ["angst", "freude"];
+const MUND_OFFEN = ["ekel", "angst", "freude"];
 
 /** Verschiebt nur eine Gesichtshälfte: `links` und `rechts` im Bild. */
 export const SEITE = /^(.*)\|(links|rechts)$/;

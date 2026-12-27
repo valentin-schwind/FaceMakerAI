@@ -174,25 +174,30 @@ describe("Netz", () => {
   });
 
   it("hebt bei Freude die Mundwinkel und senkt sie bei Trauer", () => {
-    const winkel = (expression: number) => {
+    const mund = (expression: number) => {
       netze.face.verforme(new Map());
       const vorher = position();
       netze.face.verforme(gewichte({ ...standardwerte(), faceGender: 0, expression }));
       const nachher = position();
-      let [summe, zahl] = [0, 0];
-      for (let i = 0; i < vorher.length; i += 3) {
-        if (Math.abs(Math.abs(vorher[i]) - 0.15) > 0.02 || Math.abs(vorher[i + 1] + 0.345) > 0.02) continue;
-        summe += nachher[i + 1] - vorher[i + 1];
-        zahl++;
-      }
-      return summe / zahl;
+      const hoeher = (x: number) => {
+        let [summe, zahl] = [0, 0];
+        for (let i = 0; i < vorher.length; i += 3) {
+          if (Math.abs(Math.abs(vorher[i]) - x) > 0.02 || Math.abs(vorher[i + 1] + 0.345) > 0.02) continue;
+          summe += nachher[i + 1] - vorher[i + 1];
+          zahl++;
+        }
+        return summe / zahl;
+      };
+      return { winkel: hoeher(0.15), mitte: hoeher(0) };
     };
-    expect(winkel(1)).toBeGreaterThan(0.01);
-    expect(winkel(0.8)).toBe(0);
-    expect(winkel(0.6)).toBeLessThan(-0.002);
+    expect(mund(1).winkel).toBeGreaterThan(0.01);
+    expect(mund(0.8)).toEqual({ winkel: 0, mitte: 0 });
+    const traurig = mund(0.6);
+    expect(traurig.winkel).toBeLessThan(0);
+    expect(traurig.winkel - traurig.mitte).toBeLessThan(-0.002); // das Kinn schiebt die Mitte hoch
   });
 
-  it("öffnet bei Freude den Mund und zeigt dahinter Zähne, bei neutral bleiben sie verborgen", () => {
+  it("öffnet bei Freude und Ekel den Mund und zeigt dahinter Zähne, bei neutral bleiben sie verborgen", () => {
     const g = netze.face.geometrie;
     const index = g.getIndex()!.array;
     // Vorderste Stelle in der Mitte zwischen den Lippen: Gehört sie zu einem Zahn?
@@ -216,8 +221,8 @@ describe("Netz", () => {
       }
       return zaehne;
     };
-    expect(zahnVorn(1)).toBeGreaterThan(4);
-    for (const expression of [0, 0.2, 0.6, 0.8]) expect(zahnVorn(expression), String(expression)).toBe(0);
+    for (const expression of [0.2, 1]) expect(zahnVorn(expression), String(expression)).toBeGreaterThan(4);
+    for (const expression of [0, 0.6, 0.8]) expect(zahnVorn(expression), String(expression)).toBe(0);
   });
 
   it("hat nach jeder Verformung gültige Normalen", () => {

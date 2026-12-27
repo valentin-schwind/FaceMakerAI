@@ -143,10 +143,11 @@ Das alte Modell hat dafür keine Formen. Die Muskelbewegungen und die Zähne sta
 [ICT Face Model Light](https://github.com/ICT-VGL/ICT-FaceKit) (MIT-Lizenz), das auf Scans echter Gesichter beruht.
 `tools/mimik_uebertragen.py` überträgt sie auf unser Netz, dort steht auch, aus welchen „Action Units“ (Ekman und Friesen) sich
 jede Emotion zusammensetzt. Diese Mischung ist nach Augenschein gewählt. Vor einer Studie sollten Betrachter prüfen, ob sie die
-Emotionen richtig erkennen. Bei Freude und Angst geht der Mund auf, bei den anderen bleibt er geschlossen.
+Emotionen richtig erkennen. Bei Freude, Ekel und Angst geht der Mund auf, bei den anderen bleibt er geschlossen.
 
-Das Bildmodell übernimmt den Ausdruck aus Form und Text. Die Falten der gerümpften Nase glättet es weg, der Server überträgt sie
-deshalb vom Rendering (`nasenfalten` in `server/angleichen.py`).
+Das Bildmodell übernimmt den Ausdruck aus Form und Text. Sein zweiter Durchgang glättet Ekel und Trauer wieder, dort darf er
+deshalb weniger ändern. Die Falten der gerümpften Nase überträgt der Server zusätzlich aus dem ersten Durchgang (`nasenfalten`
+in `server/angleichen.py`).
 
 ### Unterschiede zum alten FaceMaker
 
