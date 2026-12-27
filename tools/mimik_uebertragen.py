@@ -37,12 +37,16 @@ AUSDRUCK = {
     "mimik_trauer": {"browInnerUp": 1.5, "browDown": 0.75, "mouthFrown": 0.6, "mouthShrugLower": 0.7, "mouthShrugUpper": 0.2, "mouthPucker": 0.1, "mouthRollLower": 0.1, "eyeBlink": 0.28, "eyeSquint": 0.3, "cheekSquint": 0.3},
     # AU 1, 2, 4, 5, 20 und 26
     "mimik_angst": {"browInnerUp": 1.2, "browOuterUp": 0.55, "browDown": 0.45, "eyeWide": 0.6, "mouthStretch": 0.6, "mouthFrown": 0.2},
-    "offen_angst": {"jawOpen": 0.3, "mouthLowerDown": 0.35},
+    "offen_angst": {"jawOpen": 0.3, "mouthLowerDown": 0.08, "mouthUpperUp": 0.15},
     # AU 4, 6, 7, 9, 10 und 17. Erst die hochgezogene Oberlippe unterscheidet Ekel von Wut.
     "mimik_ekel": {"noseSneer": 1.1, "browDown": 0.45, "eyeSquint": 0.75, "cheekSquint": 0.95, "eyeBlink": 0.06, "mouthFrown": 0.5, "mouthShrugLower": 0.25},
     "offen_ekel": {"mouthUpperUp": 0.3, "jawOpen": 0.07, "mouthLowerDown": 0.25},
     # AU 4, 5, 7 und 24
     "mimik_wut": {"browDown": 1.7, "eyeSquint": 0.75, "eyeWide": 0.1, "noseSneer": 0.5, "mouthPress": 1.0, "mouthFrown": 0.4, "mouthShrugLower": 0.3, "mouthRollLower": 0.08},
+    # Zusätzlich bei Männern: Ihre Brauen sitzen tiefer und sind dichter. Trauer sähe sonst nur müde aus und Ekel wütend.
+    "mann_trauer": {"browInnerUp": 0.6, "browOuterUp": 0.1},
+    "mann_angst": {"browInnerUp": 0.5, "browOuterUp": 0.2},
+    "mann_ekel": {"browDown": -0.25, "browInnerUp": 0.1, "noseSneer": 0.15, "mouthUpperUp": 0.05},
 }
 
 GESICHT = 9409  # so viele Punkte gehören zum Gesicht, siehe README des Vorbilds

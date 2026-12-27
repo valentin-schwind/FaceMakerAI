@@ -10,7 +10,7 @@ from PIL import Image
 
 import angleichen
 from app import baue_app
-from bildmodell import MITTE, STANDARD, STUFEN, anteil_extrem, beschreibungen, ekel, kantenbild, schattenzonen, staerke_ausdruck
+from bildmodell import MITTE, STANDARD, STUFEN, anteil_extrem, beschreibungen, ekel, fototext, helle_haut, kantenbild, schattenzonen, staerke_ausdruck
 
 
 class Attrappe:
@@ -114,6 +114,15 @@ def test_beschreibungen_nennen_die_merkmale():
 def test_staerke_des_ausdrucks():
     werte = [staerke_ausdruck({"expression": x}) for x in (0, 0.6, 0.7, 0.8, 0.9, 1)]
     assert werte == pytest.approx([1, 1, 0.5, 0, 0.5, 1]) and staerke_ausdruck({}) == 0
+
+
+def test_dunkle_haut_zeigt_dieselben_linien_wie_helle():
+    def linien(haut: int) -> int:
+        bild = np.full((200, 200, 3), haut, np.uint8)
+        bild[80:100, 60:140] = haut * 0.7  # eine Braue
+        return int((np.array(kantenbild(helle_haut(Image.fromarray(bild), np.ones((200, 200), np.float32)))) > 0).sum())
+
+    assert linien(110) > 100 and linien(45) == pytest.approx(linien(110), rel=0.1)
 
 
 def test_ekel_gilt_nur_auf_seiner_stufe():
@@ -357,3 +366,25 @@ def test_schnurrbart_liegt_nur_am_mund():
     haare[230:250, 140:260] = haare[230:250, 20:60] = 1
     neu = np.array(angleichen.schnurrbart(ki, punkte, start, haare, 1.0)).astype(int)
     assert neu[240, 200].mean() < 60 and neu[240, 40].mean() > 160 and neu[300, 200].mean() > 160
+
+
+def test_fototext_beschreibt_echte_haut_und_behaelt_die_merkmale():
+    satz, _ = beschreibungen({**STANDARD, "faceGender": 1, "expression": 0.6})[0]
+    foto = fototext(satz)
+    assert foto.startswith("RAW photo") and "30 year old" in foto and "pores" in foto
+    assert "sad" in foto and "eyes" in foto and "background" not in foto and "clean-shaven" not in foto
+
+
+def test_schaerfe_hebt_kanten_hervor_ohne_glatte_flaechen_zu_aendern():
+    bild = np.full((40, 1152, 3), 120, np.uint8)
+    bild[:, 576:] = 140
+    neu = np.array(angleichen.schaerfe(Image.fromarray(bild), 1.0)).astype(int)
+    assert np.ptp(neu[20]) > 20 and np.all(neu[:, :500] == 120)
+
+
+def test_nur_feines_behaelt_licht_und_farbe():
+    zufall = np.random.default_rng(0)
+    vorher = np.full((200, 200, 3), (150, 110, 90), np.uint8)
+    hart = (vorher * 1.4 + zufall.normal(0, 8, (200, 200, 1))).clip(0, 255).astype(np.uint8)
+    neu = np.array(angleichen.nur_feines(Image.fromarray(hart), Image.fromarray(vorher), None, np.ones((200, 200), np.float32)))
+    assert np.abs(neu.mean((0, 1)) - (150, 110, 90)).max() < 2 and neu.std((0, 1)).min() > 5

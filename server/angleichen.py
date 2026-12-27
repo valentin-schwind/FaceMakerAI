@@ -431,19 +431,25 @@ def hautton(
     return Image.fromarray((bild * faktor ** deckung - 1).clip(0, 255).round().astype(np.uint8))
 
 
+def _freie_haut(punkte: np.ndarray, haut: np.ndarray) -> np.ndarray:
+    """Maske der Haut ohne Augen, Brauen und Lippen."""
+    breite = max(float(np.ptp(punkte[SCHLAEFEN, 0])), 1.0)
+    frei = np.zeros(haut.shape[:2], np.uint8)
+    for ecken in (LIPPEN, *BRAUEN, *AUGEN):
+        cv2.fillConvexPoly(frei, cv2.convexHull(punkte[ecken].round().astype(np.int32)), 1)
+    frei = cv2.dilate(frei, np.ones((2 * round(0.03 * breite) + 1,) * 2, np.uint8)).astype(np.float32)
+    # Am Rand der Haut liegen einzelne Haare, die sollen nicht mit verschwinden.
+    innen = cv2.erode(haut, np.ones((2 * round(0.015 * breite) + 1,) * 2, np.uint8))
+    return cv2.GaussianBlur(innen * (1 - frei), (0, 0), max(0.01 * breite, 0.5))
+
+
 def poren(ki: Image.Image, punkte: np.ndarray, haut: np.ndarray, staerke: float) -> Image.Image:
     """Glättet Poren und kleine Unebenheiten (`staerke` unter 1) oder hebt sie hervor. Augen, Brauen und Lippen bleiben."""
     breite = float(np.ptp(punkte[SCHLAEFEN, 0]))
     if abs(staerke - 1) < 0.01 or frontal(punkte) < -0.1 or breite < 50:
         return ki
     bild = np.array(ki.convert("RGB")).astype(np.float32) + 1
-    frei = np.zeros(bild.shape[:2], np.uint8)
-    for ecken in (LIPPEN, *BRAUEN, *AUGEN):
-        cv2.fillConvexPoly(frei, cv2.convexHull(punkte[ecken].round().astype(np.int32)), 1)
-    frei = cv2.dilate(frei, np.ones((2 * round(0.03 * breite) + 1,) * 2, np.uint8)).astype(np.float32)
-    # Am Rand der Haut liegen einzelne Haare, die sollen nicht mit verschwinden.
-    innen = cv2.erode(haut, np.ones((2 * round(0.015 * breite) + 1,) * 2, np.uint8))
-    wo = cv2.GaussianBlur(innen * (1 - frei), (0, 0), 0.01 * breite)[..., None]
+    wo = _freie_haut(punkte, haut)[..., None]
     fein = np.log(bild) - np.log(cv2.bilateralFilter(bild, 0, 30, 0.012 * breite))
     if staerke > 1:  # Poren sind Schatten und etwas größer als das Korn, das sonst bunt mitwüchse
         fein = cv2.GaussianBlur(fein.mean(-1), (0, 0), 0.0025 * breite)[..., None]
@@ -484,9 +490,32 @@ def korn(ki: Image.Image, wo: np.ndarray | None = None, staerke: float = 2.2) ->
     return Image.fromarray(np.clip(bild, 0, 255).round().astype(np.uint8), ki.mode)
 
 
+def nur_feines(ki: Image.Image, vorher: Image.Image, punkte: np.ndarray | None, haut: np.ndarray) -> Image.Image:
+    """Nimmt aus `ki` nur feine Einzelheiten. Licht, Farbe und Bartschatten bleiben wie in `vorher`, sonst wird das Bild hart.
+
+    Muttermale, die das Bildmodell dabei auf freier Haut erfindet, verschwinden bis auf einen Hauch.
+    """
+    neu, alt = (np.array(b.convert("RGB")).astype(np.float32) for b in (ki, vorher))
+    weite = 5 * neu.shape[1] / 1152
+    grob = cv2.GaussianBlur(alt, (0, 0), weite) - cv2.GaussianBlur(neu, (0, 0), weite)
+    neu += grob
+    if punkte is not None:
+        wo = _freie_haut(punkte, haut)[..., None]
+        neu += (np.clip(neu, alt - 14, alt + 14) - neu) * wo
+    return Image.fromarray(neu.clip(0, 255).round().astype(np.uint8))
+
+
+def schaerfe(ki: Image.Image, staerke: float) -> Image.Image:
+    """Hebt feine Einzelheiten wie Wimpern, Haare und Poren hervor, ohne helle Säume an harten Kanten."""
+    bild = np.array(ki.convert("RGB")).astype(np.float32)
+    hell = bild.mean(-1)
+    fein = hell - cv2.GaussianBlur(hell, (0, 0), 1.2 * bild.shape[1] / 1152)
+    return Image.fromarray((bild + staerke * np.clip(fein, -14, 10)[..., None]).clip(0, 255).round().astype(np.uint8))
+
+
 def freistellen(
     ki: Image.Image, tiefe: Image.Image, haare: np.ndarray | None = None, anliegend: np.ndarray | None = None,
-    stoff: np.ndarray | None = None, dicht_bis: float = 0,
+    stoff: np.ndarray | None = None, dicht_bis: float = 0, vorher: Image.Image | None = None,
 ) -> Image.Image:
     """Trennt den Kopf vom einfarbigen Hintergrund, mit weichen Rändern für einzelne Haare.
 
@@ -494,7 +523,10 @@ def freistellen(
     Mischung aus dem Hintergrund und der Farbe des Kopfs daneben. Weiter draußen darf nur neben `haare` etwas stehen.
     Wo sie `anliegend` sind, gibt es keine Lücken. Graues Haar hätte sonst Löcher, es sieht aus wie der Hintergrund. Ebenso der graue Pullover,
     für ihn gilt `stoff`, und bis zum Anteil `dicht_bis` der Bildhöhe Haar, das dicht am Kopf liegt. Ab 1 ist der ganze Umriss dicht.
+    Was schon im Bild `vorher` zum Kopf gehört, bleibt auch dabei. Graue Lichter im Haar gälten sonst als Hintergrund.
     """
+    if vorher is not None:
+        schon = np.array(freistellen(vorher, tiefe, haare, anliegend, stoff, dicht_bis).getchannel("A")).astype(np.float32) / 255
     bild = np.array(ki.convert("RGB")).astype(np.float32) / 255
     h, b = bild.shape[:2]
     kopf = (np.array(tiefe.convert("L")) > 2).astype(np.uint8)
@@ -563,6 +595,8 @@ def freistellen(
         tief = cv2.distanceTransform(cv2.copyMakeBorder(kopf, 1, 1, 1, 1, cv2.BORDER_REPLICATE), cv2.DIST_L2, 5)[1:-1, 1:-1]
         deckung = np.maximum(deckung, np.clip((tief - rand) / (12 * b / 896), 0, 1))
     deckung = np.where(innen > 0, 1, deckung * cv2.GaussianBlur(band.astype(np.float32), (0, 0), 3))
+    if vorher is not None:
+        deckung = np.where(kopf > 0, np.maximum(deckung, schon), deckung)
     rein = np.clip((bild - (1 - deckung[..., None]) * grund) / np.maximum(deckung, 0.2)[..., None], 0, 1)
     anteil = np.clip(deckung * 2, 0, 1)[..., None]  # wo kaum etwas ist, gilt die Farbe daneben
     rein = rein * anteil + farbe * (1 - anteil)

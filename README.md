@@ -21,7 +21,7 @@ Voraussetzungen: [Node.js](https://nodejs.org) ab Version 22 und Python 3.11 bis
     pip install -r server/requirements.txt
     python server/app.py
 
-Danach http://127.0.0.1:8000 öffnen. Beim ersten Start lädt der Server etwa 10 GB Modelle herunter, das 3D-Modell ist
+Danach http://127.0.0.1:8000 öffnen. Beim ersten Start lädt der Server etwa 15 GB Modelle herunter, das 3D-Modell ist
 sofort bedienbar.
 
 Unter Windows ist die Zeile mit `--index-url` wichtig, sonst installiert `pip` ein PyTorch ohne Unterstützung für die
@@ -59,10 +59,11 @@ Anmeldung gibt es nicht.
 ### Wie das KI-Gesicht entsteht
 
 Die Seite schickt das gerenderte Gesicht und seine Tiefenkarte an den Server. Stable Diffusion XL (RealVisXL Lightning)
-macht daraus in sechs Schritten ein Foto. Von vorn entsteht es zuerst mit 640 × 800 Punkten, denn in voller Größe hält sich das
-Modell zu eng an die glatte Haut des Renderings, und das Gesicht wirkt wie Plastik. Danach zeichnet es das Bild in drei Schritten
-mit 896 × 1120 Punkten noch einmal leicht nach. Erst dabei entstehen Poren und einzelne Haare. Offenes Haar beginnt zwei
-Schritte später als das Gesicht, sonst wird die Frisur schmaler als eingestellt. Die Tiefenkarte hält die Kopfform fest, die Kanten
+macht daraus in sechs Schritten ein Porträt mit 640 × 800 Punkten. Es trifft Form, Alter und Ausdruck, malt Haut und Haare aber zu
+glatt. Deshalb malt ein zweites Modell (Realistic Vision, auf Grundlage von Stable Diffusion 1.5) das Bild von vorn wie auf einem
+Foto nach, erst in derselben Größe, dann mit 1152 × 1440 Punkten. Der Regler „Details“ sagt, wie frei es dabei ist: Links bleibt
+die glatte Haut des ersten Modells, in der Mitte steht das Foto, rechts kommen Poren und feinste Haare dazu. Offenes Haar beginnt
+in beiden Modellen einige Schritte später als das Gesicht, sonst wird die Frisur schmaler als eingestellt. Die Tiefenkarte hält die Kopfform fest, die Kanten
 des Renderings Mund, Brauen und Lider. Alle Merkmale stehen zusätzlich in einem Satz. Zwischen zwei Stufen eines Reglers
 werden die Textvektoren gemischt, so ändert sich das Bild stufenlos (`beschreibungen` in `server/bildmodell.py`). Nahe den
 Enden der Formregler darf sich das Bild weniger vom Rendering lösen, sonst zieht das Modell ungewöhnliche Formen zum
@@ -145,9 +146,10 @@ Das alte Modell hat dafür keine Formen. Die Muskelbewegungen und die Zähne sta
 jede Emotion zusammensetzt. Diese Mischung ist nach Augenschein gewählt. Vor einer Studie sollten Betrachter prüfen, ob sie die
 Emotionen richtig erkennen. Bei Freude, Ekel und Angst geht der Mund auf, bei den anderen bleibt er geschlossen.
 
-Das Bildmodell übernimmt den Ausdruck aus Form und Text. Sein zweiter Durchgang glättet Ekel und Trauer wieder, dort darf er
-deshalb weniger ändern. Die Falten der gerümpften Nase überträgt der Server zusätzlich aus dem ersten Durchgang (`nasenfalten`
-in `server/angleichen.py`).
+Das Bildmodell übernimmt den Ausdruck aus Form und Text. Das Fotomodell macht aus Ekel leicht ein Grinsen, dort darf es deshalb
+weniger ändern. Die Falten der gerümpften Nase überträgt der Server zusätzlich aus dem Rendering (`nasenfalten` in `server/angleichen.py`). Dunkle Haut hellt er für die Kantenvorlage auf (`helle_haut` in
+`server/bildmodell.py`), sonst fehlen dort Brauen, Nase und Mund. Bei Männern bewegen sich die Brauen etwas anders
+(`mann_…`), weil sie tiefer sitzen und dichter sind.
 
 ### Unterschiede zum alten FaceMaker
 
@@ -169,4 +171,5 @@ Die Reglerwerte heißen wie im alten Datensatz und haben denselben Bereich von 0
 
 Modelle und Texturen stammen aus dem alten FaceMaker (GPL v2), die neuen Hautebenen aus `tools/haut_ebenen.py`. Die Schrift Figtree steht unter der SIL Open
 Font License, das Bildmodell RealVisXL unter der CreativeML OpenRAIL++-M, das Steuernetz (xinsir ControlNet Union) unter Apache 2.0
-und der Bilddecoder (sdxl-vae-fp16-fix) unter MIT.
+und der Bilddecoder (sdxl-vae-fp16-fix) unter MIT. Das Fotomodell (Realistic Vision 5.1) steht unter der
+CreativeML OpenRAIL-M, seine Steuernetze (ControlNet 1.1) stehen unter der OpenRAIL-Lizenz, sein Bilddecoder (sd-vae-ft-mse) unter MIT, die LCM-LoRA unter der OpenRAIL++-M.
