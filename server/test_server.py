@@ -388,6 +388,36 @@ def test_hals_wird_nicht_bunter_als_die_wangen():
     assert np.abs(neu[160, 200] - (200, 160, 140)).max() <= 2
 
 
+def test_nase_und_lippen_leuchten_nicht():
+    punkte = np.zeros((478, 2))
+
+    def kreis(ecken, x, y, b, h):
+        w = np.linspace(0, 2 * np.pi, len(ecken), endpoint=False)
+        punkte[ecken] = np.stack([x + b * np.sin(w), y - h * np.cos(w)], -1)
+
+    kreis(angleichen.OVAL, 200, 200, 140, 180)
+    kreis(angleichen.AUSSEN, 200, 300, 45, 20)
+    kreis(angleichen.MUNDHOEHLE, 200, 300, 30, 1)
+    kreis(angleichen.AUGEN[0], 130, 150, 20, 10)
+    kreis(angleichen.AUGEN[1], 270, 150, 20, 10)
+    punkte[[1, 234, 454]] = [(200, 220), (60, 200), (340, 200)]
+    punkte[[50, 280, 117, 346]] = [(120, 230), (280, 230), (130, 215), (270, 215)]
+    haut = (150, 105, 80)
+    vorher = np.full((400, 400, 3), haut, np.uint8)
+    lippen = cv2.fillPoly(np.zeros((400, 400), np.uint8), [punkte[angleichen.AUSSEN].round().astype(np.int32)], 1) > 0
+    vorher[lippen] = (140, 85, 75)
+    grell = vorher.copy()
+    x, y = punkte[angleichen.NASE].astype(int)
+    grell[y - 20:y + 20, x - 20:x + 20] = (200, 85, 40)
+    grell[lippen] = (220, 60, 90)
+    bild = np.array(angleichen.ohne_leuchten(Image.fromarray(grell), Image.fromarray(vorher), punkte)).astype(int)
+    bunt = np.ptp(bild, axis=-1)
+    assert bunt[y, x] < 0.75 * np.ptp(grell[y, x].astype(int))
+    assert bunt[lippen].mean() < 0.7 * 160 and bild[lippen].mean() < grell[lippen].mean()
+    gleich = np.array(angleichen.ohne_leuchten(Image.fromarray(vorher), Image.fromarray(vorher), punkte)).astype(int)
+    assert abs(gleich - vorher).max() <= 1
+
+
 def test_ohne_saum_faerbt_nur_den_hellen_rand_der_haut():
     haut = np.zeros((200, 200), np.float32)
     haut[:, 100:] = 1

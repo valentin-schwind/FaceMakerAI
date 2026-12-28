@@ -113,7 +113,8 @@ Zonen, je weiter der Regler von der Mitte weg steht, desto stärker (`relief`).
 Die Hautfarbe übernahm das Bildmodell kaum, fast jede Haut wurde hell und rosig. Der Server bringt sie deshalb nach jedem
 Durchgang auf die Farbe des Renderings (`hautton`). Eine Kurve hebt dabei die Helligkeit, denn im Foto ist Haut heller.
 Der Regler „Details“ glättet Poren oder hebt sie hervor (`poren`) und steht zusätzlich im Text. Hals und Ohren malt das Fotomodell gern
-orange, sie werden höchstens wenig bunter als die Wangen (`hals`).
+orange, sie werden höchstens wenig bunter als die Wangen (`hals`). Auch Nase,
+Stirn und Lippen leuchten bei ihm auf dunklerer Haut. Sie behalten deshalb im Großen die Farbe des ersten Modells (`ohne_leuchten`).
 
 Das Bildmodell passt die Brauen gern den Haaren an. Der Server bringt sie danach auf die Farbe des 3D-Modells, gemessen an
 der Haut um sie herum (`brauenfarbe` in `server/angleichen.py`). Männern ohne Bart zeichnet das Modell gern Stoppeln, die nimmt der
