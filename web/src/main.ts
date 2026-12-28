@@ -140,6 +140,7 @@ async function starte(): Promise<void> {
     const f = document.createElement("canvas").getContext("2d")!;
     [f.canvas.width, f.canvas.height] = [bild.width, bild.height];
     f.drawImage(bild, 0, 0);
+    szene.zieheAn(f, form, blick);
     szene.faerbe(f, form, werte, blick);
     return f;
   };
