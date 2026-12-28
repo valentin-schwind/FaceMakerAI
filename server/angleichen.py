@@ -566,6 +566,16 @@ def korn(ki: Image.Image, wo: np.ndarray | None = None, staerke: float = 2.2) ->
     return Image.fromarray(np.clip(bild, 0, 255).round().astype(np.uint8), ki.mode)
 
 
+def ohne_borsten(ki: Image.Image, haut: np.ndarray, anteil: float) -> Image.Image:
+    """Hellt einzelne dunkle Barthaare auf der Haut auf, der Bartschatten dazwischen bleibt."""
+    bild = np.array(ki.convert("RGB")).astype(np.float32)
+    r = max(1, round(0.004 * ki.width))
+    gefuellt = cv2.morphologyEx(bild, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
+    ziel = cv2.GaussianBlur(gefuellt, (0, 0), r) - 6
+    innen = cv2.GaussianBlur(cv2.erode(haut, np.ones((2 * r + 1,) * 2, np.uint8)), (0, 0), 2)[..., None]
+    return Image.fromarray((bild + anteil * innen * np.maximum(ziel - bild, 0)).clip(0, 255).round().astype(np.uint8))
+
+
 def nur_feines(ki: Image.Image, vorher: Image.Image, punkte: np.ndarray | None, haut: np.ndarray) -> Image.Image:
     """Nimmt aus `ki` nur feine Einzelheiten. Licht, Farbe und Bartschatten bleiben wie in `vorher`, sonst wird das Bild hart.
 
@@ -589,9 +599,11 @@ def ohne_saum(ki: Image.Image, kopf: np.ndarray, haut: np.ndarray, wand: tuple[i
     """
     bild = np.array(ki.convert("RGB")).astype(np.float32)
     kern = np.ones((2 * round(0.012 * ki.width) + 1,) * 2, np.uint8)
+    # Auf heller Haut fällt der Saum nicht auf, dort sind so helle Stellen Glanzlichter.
+    dunkel = 1.0 if haut.sum() < 1 else np.interp(float(np.median(bild.mean(-1)[haut > 0.5])), (110, 140), (1, 0))
     umrisse, _ = cv2.findContours((kopf > 0.5).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     aussen = 1 - cv2.drawContours(np.zeros(kopf.shape, np.uint8), umrisse, -1, 1, cv2.FILLED)
-    rand = np.maximum(cv2.erode(aussen, kern), cv2.dilate(aussen, kern) * cv2.dilate(haut, kern))
+    rand = np.maximum(cv2.erode(aussen, kern), cv2.dilate(aussen, kern) * cv2.dilate(haut, kern) * dunkel)
     heller = np.clip((bild.min(-1) - np.mean(wand) + 4) / 8, 0, 1)  # so hell und zugleich farblos ist dort keine Haut
     hell = (rand > 0.5) * heller
     # Nur was außen anhängt, ein Glanzlicht auf der Nase nicht.

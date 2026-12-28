@@ -419,3 +419,24 @@ def test_auflegen_behaelt_das_gesicht_von_vorn_ohne_dunklen_saum():
     neu = np.array(angleichen.auflegen(*map(Image.fromarray, (ki, front)), treu, Image.fromarray(kopf)))
     assert np.abs(neu[100, 60].astype(int) - (200, 150, 120)).max() <= 2
     assert (neu[:, :40] == 149).all() and (neu[:, 110:] == 149).all()
+
+
+def test_ohne_borsten_laesst_nur_den_bartschatten():
+    haut = np.zeros((400, 400), np.float32)
+    haut[:, :300] = 1
+    bild = np.full((400, 400, 3), (190, 140, 110), np.uint8)
+    bild[200:] = (140, 105, 90)  # weicher Schatten
+    bild[50:60, 100:102] = bild[50:60, 350:352] = 40
+    neu = np.array(angleichen.ohne_borsten(Image.fromarray(bild), haut, 1.0)).astype(int)
+    assert neu[55, 100:102].min() > 90 and neu[55, 350:352].max() == 40
+    assert np.abs(neu[300, 50] - (140, 105, 90)).max() <= 1
+
+
+def test_glanzlicht_auf_heller_haut_ist_kein_saum():
+    haut = np.zeros((200, 200), np.float32)
+    haut[:, 100:] = 1
+    bild = np.full((200, 200, 3), (149, 145, 139), np.uint8)
+    bild[:, 100:] = (200, 160, 135)
+    bild[80:120, 100:103] = 230
+    neu = np.array(angleichen.ohne_saum(Image.fromarray(bild), haut, haut, (149, 145, 139))).astype(int)
+    assert neu[85:115, 101:103].min() > 200

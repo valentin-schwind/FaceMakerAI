@@ -127,7 +127,7 @@ class Einstellungen:
     foto_kanten: float = 0.6
     foto_steuerung_bis: float = 0.6  # danach zeichnet es frei, sonst werden aus den Kanten gezogene Linien
     gegen_bart: float = 0.5  # so stark steht bei einem Mann ohne Bart der Bart im Gegentext, ein Schatten darf bleiben
-    gegen_bart_seite: float = 1.2  # auf der Seite wird aus dem Schatten sonst ein borstiger Bart
+    gegen_bart_seite: float = 1.0  # auf der Seite wird aus dem Schatten sonst ein borstiger Bart
     # Mit etwa 60 und mit 80 Jahren wird das Startbild um so viele Bildpunkte weichgezeichnet. Ab etwa 45 beschreibt der Text
     # ein um diesen Anteil des Reglers älteres Gesicht, und sein Unterschied zu einem mit 30 Jahren zählt um so viel mehr.
     falten_weich: tuple[float, float] = (1.2, 0.5)
@@ -604,6 +604,7 @@ class Bildmodell:
             ki = male(
                 start.resize(klein, Image.Resampling.LANCZOS), staerke, e.schritte, vorgaben(tiefe, linien, klein), halten=halten)
             ki = ki.resize(groesse, Image.Resampling.LANCZOS)
+        borsten_weg = 0.9 * bartlos * (1 - 0.7 * reif)  # Falten sind auch dunkle Striche
         gefleckt = any(werte.get(name, 0) > 0 for name in ("skinFreckles", "skinMoles", "skinScar"))
         if seite:
             ki = angleichen.ton(ki, start, haut)
@@ -678,6 +679,8 @@ class Bildmodell:
                 ki = angleichen.ton(ki, entwurf, maske, 1.0)
             # Beide Modelle setzen gern einen dunklen Fleck unter das Jochbein, den das Gesicht von vorn nicht hat.
             ki = angleichen.ton(ki, start, haut, 0.9, 0.035)
+            if bartlos > 0:  # aus dem Bartschatten von vorn macht es sonst Borsten
+                ki = angleichen.ohne_borsten(ki, haut, borsten_weg)
             if gefleckt:  # Sommersprossen hält es für Bildfehler
                 ki = angleichen.flecken(ki, start, haut)
             ki = mit_front(ki, rendering)
@@ -703,7 +706,10 @@ class Bildmodell:
         entwurf = entwurf.resize(groesse, Image.Resampling.LANCZOS)
         foto_klein = ki.resize(groesse, Image.Resampling.LANCZOS)
         ki = fotografiere(ki, groesse, float(np.interp(details, (0, 0.5, 1), e.foto_scharf)))
-        ki = mit_front(angleichen.nur_feines(ki, foto_klein, None if punkte_ki is None else punkte_ki * mass, haut), rendering)
+        ki = angleichen.nur_feines(ki, foto_klein, None if punkte_ki is None else punkte_ki * mass, haut)
+        if seite and bartlos > 0 and not gefleckt:
+            ki = angleichen.ohne_borsten(ki, haut, 0.8 * borsten_weg)
+        ki = mit_front(ki, rendering)
         if stoff is not None:  # die feinen Maschen verkraftet das Fotomodell auch beim Festhalten nicht
             ki = Image.composite(rendering, ki, lies(stoff, "L"))
         if punkte_ki is not None:
