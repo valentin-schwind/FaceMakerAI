@@ -415,6 +415,7 @@ class Bildmodell:
             gekaemmt[round(AUGENHOEHE * len(maske)):] = 0  # darunter ist es Bart
         if seite and gekaemmt is not None:  # nur der Bart, zurückgekämmtes Haar ginge dabei verloren
             offen = maske - gekaemmt
+        nackt = haut if gekaemmt is None else np.maximum(haut, maske - gekaemmt)  # mit Bart, seine Maske reicht bis auf den Hals
         weiches = offen if seite else maske
         start = rendering
         if weiches is not None and (weiches > 0.9).any():
@@ -447,8 +448,8 @@ class Bildmodell:
             weite = float(np.interp(alt, (0, 0.6, 1), (0.3, *e.falten_weich)))
             start = verwische(start, np.ones((start.height, start.width), np.float32), weite)
             if alt > 0.6 and not seite:  # auf der Seite liegt schon das fertige Gesicht
-                haut = np.ones((start.height, start.width), np.float32) if maske is None else 1 - maske
-                start = angleichen.vertiefe(start, haut, zwischen((1.0, e.falten_tief), (alt - 0.6) / 0.4))
+                ohne_haar = np.ones((start.height, start.width), np.float32) if maske is None else 1 - maske
+                start = angleichen.vertiefe(start, ohne_haar, zwischen((1.0, e.falten_tief), (alt - 0.6) / 0.4))
         if lockig > 0:
             glatt = self._textvektor({**werte, "faceAge": im_text, "hairCoils": 0, "hairWaves": 0})
             worte, ganzes = (a + e.text_lockig * lockig * (a - g) for a, g in zip((worte, ganzes), glatt))
@@ -531,15 +532,15 @@ class Bildmodell:
             kopf = (np.array(umriss.convert("L")) > 2).astype(np.float32)
             if maske is not None:
                 kopf = np.maximum(kopf, maske)
-            rand = cv2.GaussianBlur(cv2.erode(kopf, np.ones((3, 3))), (0, 0), 2)
-            ki = Image.composite(ki, Image.new("RGB", g, wand), Image.fromarray((255 * rand).astype(np.uint8)).resize(g))
             fest = 1 - cv2.dilate(kopf, np.ones((25, 25)))
             fest[round(0.94 * len(fest)):] = 1  # dort setzt das Fotomodell sonst gern winzige Schriftzüge hin
             if stoff is not None:  # aus den Maschen des Pullovers werden sonst Schuppen
                 fest = np.maximum(fest, np.array(lies(stoff, "L")).astype(np.float32) / 255)
             spaet = [] if haar is None else [haar]
-            if punkte_ki is not None:  # so klein malt es Pupillen und Zähne unsauber, das erste Modell kann das besser
-                spaet.append(angleichen.augen_und_zaehne(punkte_ki * groesse[0] / BREITE, fest.shape))
+            if punkte_ki is not None:
+                p = punkte_ki * groesse[0] / BREITE
+                # So klein malt es Pupillen und Zähne unsauber und einen alten Hals zu hart, das erste Modell kann das besser.
+                spaet += [angleichen.augen_und_zaehne(p, fest.shape), angleichen.ohne_gesicht(p, nackt, 0.07)]
             spaet = np.maximum.reduce(spaet) if spaet else None
             vae, plan = self.foto.vae, self.foto.scheduler
             anfang = vae.encode(self.foto.image_processor.preprocess(ki).to(self.geraet, vae.dtype)).latent_dist.mode()
@@ -608,7 +609,7 @@ class Bildmodell:
             if alt > 0:
                 ki = angleichen.entspanne(ki, punkte_ki, tief)
             ki = angleichen.hautton(ki, punkte_ki, rendering, punkte, haut)
-            ki = angleichen.hals(ki, punkte_ki, haut)
+            ki = angleichen.hals(ki, punkte_ki, nackt)
             ki = angleichen.brauenfarbe(ki, punkte_ki, rendering, punkte, maske, werte.get("eyebrowsLength", 0.5))
             if bartlos > 0:
                 ki = angleichen.rasiere(ki, punkte_ki, bartlos)
@@ -621,19 +622,38 @@ class Bildmodell:
         if flecken is not None:
             flecken = lies(flecken, "RGB")
             ki = ImageChops.multiply(ki, flecken)
+        # Bis zu diesem Anteil der Bildhöhe gilt der Umriss des 3D-Modells. Halb graues Haar sieht aus wie der Hintergrund.
+        dicht_bis = 0
+        if offen is not None and 0.2 < grau < 0.9:
+            dicht_bis = 1
+        elif lockig > 0.2:
+            dicht_bis = 0.65
+        elif offen is not None and werte.get("hairBangs", 0) > 0.2:
+            dicht_bis = 0.5
         if not seite:
             geruempft = ekel(werte)
             if punkte_ki is not None and geruempft:  # die Falten der gerümpften Nase malt keines der Modelle von selbst
                 ki = angleichen.relief(ki, punkte_ki, rendering, punkte, {"nasenfalten": geruempft})
             if stoff is not None:  # der Rand unten bleibt stehen, dort muss schon jetzt der richtige Pullover liegen
                 ki = Image.composite(rendering, ki, lies(stoff, "L"))
+            if details > 0.5:  # vorher steht der Kopf schon vor dem dunklen Grau
+                kopf = angleichen.freistellen(
+                    ki, umriss, maske, gekaemmt, None if stoff is None else np.array(lies(stoff, "L")).astype(np.float32) / 255, dicht_bis)
+                deckung = np.array(kopf.getchannel("A"))
+                if offen is not None:  # dunkle Lücken zwischen den Strähnen sind Schatten, dort darf keine helle Wand durchscheinen
+                    dicht = cv2.erode(np.maximum((np.array(umriss.convert("L")) > 2).astype(np.float32), maske), np.ones((21, 21)))
+                    dicht = (255 * cv2.GaussianBlur(dicht, (0, 0), 4)).astype(np.uint8)
+                    deckung = np.maximum(deckung, dicht)
+                    kopf = Image.composite(ki, kopf.convert("RGB"), Image.fromarray(dicht))
+                ki = Image.new("RGB", groesse, wand)
+                ki.paste(kopf.convert("RGB"), mask=Image.fromarray(deckung))
             entwurf = ki
             freiheit = float(np.interp(details, (0, 0.5, 1), e.foto)) * zwischen((1.0, e.foto_ekel), geruempft)
             ki = fotografiere(ki, klein, freiheit)
             ki = ki.resize(groesse, Image.Resampling.LANCZOS)
             punkte_ki = self._landmarken(ki) if punkte is not None else None
             if punkte_ki is not None:
-                ki = angleichen.mund(ki, punkte_ki, punkte)
+                ki = angleichen.hals(angleichen.mund(ki, punkte_ki, punkte), punkte_ki, nackt, entwurf)
                 if alt > 0:
                     ki = angleichen.hebe_brauen(angleichen.entspanne(ki, punkte_ki, tief), punkte_ki, tief)
                 ki = angleichen.brauenfarbe(ki, punkte_ki, rendering, punkte, maske)
@@ -647,7 +667,7 @@ class Bildmodell:
             rendering, umriss = lies(bild, "RGB"), lies(tiefenkarte, "RGB")
             maske, offen, gekaemmt, kraus = (
                 None if m is None else cv2.resize(m, groesse, interpolation=cv2.INTER_LINEAR) for m in (maske, offen, gekaemmt, kraus))
-            haut = cv2.resize(haut, groesse, interpolation=cv2.INTER_LINEAR)
+            haut, nackt = (cv2.resize(m, groesse, interpolation=cv2.INTER_LINEAR) for m in (haut, nackt))
             if flecken is not None:
                 flecken = flecken.resize(groesse, Image.Resampling.LANCZOS)
             entwurf = entwurf.resize(groesse, Image.Resampling.LANCZOS)
@@ -658,7 +678,7 @@ class Bildmodell:
                 ki = Image.composite(rendering, ki, lies(stoff, "L"))
             if punkte_ki is not None:
                 ki = angleichen.hautton(ki, punkte_ki * mass, rendering, punkte * mass, haut, 0.5)
-                ki = angleichen.hals(ki, punkte_ki * mass, haut)
+                ki = angleichen.hals(ki, punkte_ki * mass, nackt)
                 ki = angleichen.poren(ki, punkte_ki * mass, haut, float(np.interp(details, (0, 0.5, 1), (0.35, 1, 1.6))))
                 ki = angleichen.relief(ki, punkte_ki * mass, rendering, punkte * mass, {"nasenfalten": 0.4 * geruempft})
         if flecken is not None:
@@ -667,14 +687,6 @@ class Bildmodell:
         if stoff is not None:
             stoff = lies(stoff, "L")
             ki = angleichen.stoff(ki, rendering, stoff)
-        # Bis zu diesem Anteil der Bildhöhe gilt der Umriss des 3D-Modells. Halb graues Haar sieht aus wie der Hintergrund.
-        dicht_bis = 0
-        if offen is not None and 0.2 < grau < 0.9:
-            dicht_bis = 1
-        elif lockig > 0.2:
-            dicht_bis = 0.65
-        elif offen is not None and werte.get("hairBangs", 0) > 0.2:
-            dicht_bis = 0.5
         ki = angleichen.freistellen(
             ki, umriss, maske, gekaemmt, None if stoff is None else np.array(stoff).astype(np.float32) / 255,
             dicht_bis, None if seite else entwurf)

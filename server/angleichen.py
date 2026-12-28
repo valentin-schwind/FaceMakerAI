@@ -431,22 +431,42 @@ def hautton(
     return Image.fromarray((bild * faktor ** deckung - 1).clip(0, 255).round().astype(np.uint8))
 
 
-def hals(ki: Image.Image, punkte: np.ndarray, haut: np.ndarray) -> Image.Image:
-    """Nimmt Hals und Ohren den Orangestich: Sie werden höchstens wenig bunter als die Wangen. Helligkeit und Schatten bleiben."""
+def ohne_gesicht(punkte: np.ndarray, haut: np.ndarray, rand: float = 0) -> np.ndarray:
+    """Der Teil der Maske `haut` neben und unter dem Gesicht, also Hals und Ohren. `rand` lässt am Kiefer Platz für den Bart."""
+    gesicht = np.zeros(haut.shape[:2], np.uint8)
+    cv2.fillConvexPoly(gesicht, cv2.convexHull(punkte.round().astype(np.int32)), 1)
+    r = round(rand * float(np.ptp(punkte[SCHLAEFEN, 0])))
+    gesicht = cv2.dilate(gesicht, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
+    return haut * (1 - gesicht).astype(np.float32)
+
+
+def hals(ki: Image.Image, punkte: np.ndarray, haut: np.ndarray, vorher: Image.Image | None = None) -> Image.Image:
+    """Nimmt Hals und Ohren den Orangestich.
+
+    Sie werden höchstens wenig bunter als die Wangen, und der Hals bleibt bei dunkler Haut nicht viel dunkler als sie. Mit dem
+    Bild `vorher` behalten sie auch im Großen dessen Licht und Farbe, sonst wird unter dem Kinn alles zu dunkel.
+    """
     breite = float(np.ptp(punkte[SCHLAEFEN, 0]))
     if frontal(punkte) < -0.1 or breite < 50:
         return ki
-    vorher = _lab(ki)
+    haut = ohne_gesicht(punkte, haut)
+    if vorher is not None:
+        ki = ton(ki, vorher, haut, 0.8)
+    alt = _lab(ki)
     r = max(2, round(0.06 * breite))
     orte = punkte[[50, 280, 117, 346]].round().astype(int).clip(r, None)
-    wange = np.median(np.concatenate([vorher[y - r:y + r, x - r:x + r, 1:].reshape(-1, 2) for x, y in orte]), 0)
-    gesicht = np.zeros(haut.shape[:2], np.uint8)
-    cv2.fillConvexPoly(gesicht, cv2.convexHull(punkte.round().astype(np.int32)), 1)
-    wo = cv2.GaussianBlur(haut * (1 - gesicht), (0, 0), 0.02 * breite)
-    farbe = _verwischt(vorher[..., 1:], np.maximum(haut * (1 - gesicht), 1e-4), 0.03 * breite)
-    nachher = vorher.copy()
-    nachher[..., 1:] += np.minimum(1.2 * np.maximum(wange, 0) - farbe, 0)
-    return _uebernimm(vorher, nachher, wo)
+    wange = np.median(np.concatenate([alt[y - r:y + r, x - r:x + r].reshape(-1, 3) for x, y in orte]), 0)
+    wo = cv2.GaussianBlur(haut, (0, 0), 0.02 * breite) * haut
+    farbe = _verwischt(alt[..., 1:], np.maximum(haut, 1e-4), 0.03 * breite)
+    nachher = alt.copy()
+    y = np.arange(len(haut))[:, None]
+    unten = (haut > 0.5) & (y > punkte[152, 1])  # der Hals unter der Kinnspitze
+    if unten.sum() > 200:
+        heller = np.clip((wange[0] - 20) / max(float(np.median(alt[unten, 0])), 1), 1, 2)
+        mund, kinn = punkte[17, 1], punkte[152, 1]
+        nachher[..., 0] *= 1 + (heller - 1) * np.clip((y - mund) / max(kinn - mund, 1), 0, 1)
+    nachher[..., 1:] += np.minimum(1.2 * np.maximum(wange[1:], 0) - farbe, 0)
+    return _uebernimm(alt, nachher, wo)
 
 
 def _freie_haut(punkte: np.ndarray, haut: np.ndarray) -> np.ndarray:
@@ -614,6 +634,8 @@ def freistellen(
         deckung = np.maximum(deckung, np.clip((tief - rand) / (12 * b / 896), 0, 1))
     deckung = np.where(innen > 0, 1, deckung * cv2.GaussianBlur(band.astype(np.float32), (0, 0), 3))
     if vorher is not None:
+        if haare is not None and anliegend is not None:  # am Rand eines Barts zählt nur das neue Bild, er endet dort oft früher
+            schon = schon * (1 - cv2.dilate((haare - anliegend > 0.3).astype(np.float32), scheibe(6)))
         deckung = np.where(kopf > 0, np.maximum(deckung, schon), deckung)
     rein = np.clip((bild - (1 - deckung[..., None]) * grund) / np.maximum(deckung, 0.2)[..., None], 0, 1)
     anteil = np.clip(deckung * 2, 0, 1)[..., None]  # wo kaum etwas ist, gilt die Farbe daneben
