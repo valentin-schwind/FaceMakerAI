@@ -395,7 +395,14 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
         float warm = max(dort.r - dort.b, 0.0);
         innen += vec4(dort, 1.0) * (warm * warm + 1e-5);
       }
-      ersatz = max(ersatz, 0.72 * innen.rgb / innen.a * (1.0 - haar) * (1.0 - vHals.x) * smoothstep(0.23, 0.28, abs(ort.x - 0.5)));
+      vec3 haut = innen.rgb / innen.a;
+      float daneben = abs(ort.x - 0.5);
+      // Vor dem Ohr ist die Haut des Modells grau. Das Bildmodell hielte das in der Vorlage der Seite für einen Schatten.
+      vec3 umher = kiHautUmher(portraet, vec2(mix(ort.x, 0.5, 0.2), ort.y), vec2(0.09, 0.08)).rgb;
+      float hell = clamp(dot(ersatz, vec3(0.33)) / max(dot(umher, vec3(0.33)), 0.02), 0.78, 1.0);
+      ersatz = mix(ersatz, umher * hell, 0.85 * (1.0 - haar) * (1.0 - vHals.x)
+        * smoothstep(0.19, 0.24, daneben) * (1.0 - smoothstep(0.27, 0.3, daneben)));
+      ersatz = max(ersatz, 0.72 * haut * (1.0 - haar) * (1.0 - vHals.x) * smoothstep(0.23, 0.28, daneben));
     #endif
     #ifdef HAUT
       ersatz = mix(ersatz, modell, imMund);

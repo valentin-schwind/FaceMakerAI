@@ -608,7 +608,7 @@ export class Gesichtsszene {
         linien,
         haare: this.haarmaske(breite, blick),
         stoff: this.stoffmaske(breite, blick),
-        tiefe: this.aufnahme(breite, blick, hintergrund, true, true).tiefe,
+        tiefe: this.ohneWimpern(() => this.aufnahme(breite, blick, hintergrund, true, true).tiefe),
         // So groß wie das fertige Bild, sonst würde das aufliegende Gesicht unschärfer. Als PNG wäre das zu viel zum Senden.
         bild: this.aufnahme(SCHARF, blick, hintergrund, false, true, "image/jpeg").bild,
         treue: this.treue(breite, blick),
@@ -616,6 +616,16 @@ export class Gesichtsszene {
     } finally {
       this.seiteDa.splice(0, 2, ...da);
       this.zeichneBald();
+    }
+  }
+
+  /** In der Tiefenkarte sind Wimpern eine dichte Fläche. Am Rand des gedrehten Gesichts bliebe sie als grauer Fleck stehen. */
+  private ohneWimpern<T>(aufnahme: () => T): T {
+    this.meshes.lashes.visible = false;
+    try {
+      return aufnahme();
+    } finally {
+      this.meshes.lashes.visible = true;
     }
   }
 
