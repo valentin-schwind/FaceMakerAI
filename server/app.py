@@ -22,7 +22,7 @@ from PIL import Image
 from pydantic import BaseModel, Field
 
 SEITE = Path(__file__).resolve().parent.parent / "web" / "dist"
-MAX_BILD = 3_000_000  # Zeichen; ein Rendering mit 896 x 1120 Punkten liegt darunter
+MAX_BILD = 3_000_000  # Zeichen; ein Rendering mit 896 x 1120 Punkten liegt darunter, eine Seite mit 1152 x 1440 als JPEG auch
 log = logging.getLogger("facemaker")
 
 
@@ -43,7 +43,7 @@ def lies_bild(daten: str) -> Image.Image:
     try:
         roh = base64.b64decode(daten.split(",", 1)[-1], validate=True)
         bild = Image.open(io.BytesIO(roh), formats=["PNG", "JPEG", "WEBP"])
-        if max(bild.size) > 1408:
+        if max(bild.size) > 1440:
             raise ValueError("Bild zu groß")
         bild.load()
         return bild

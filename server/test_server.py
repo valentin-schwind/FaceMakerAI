@@ -54,7 +54,7 @@ def test_erzeugt_ein_bild_und_liefert_die_seite(aufbau):
 
 
 @pytest.mark.parametrize("aenderung", [
-    {"bild": "kein Bild"}, {"tiefe": als_text(1409)}, {"haare": "kein Bild"}, {"stoff": "kein Bild"}, {"linien": "kein Bild"},
+    {"bild": "kein Bild"}, {"tiefe": als_text(1441)}, {"haare": "kein Bild"}, {"stoff": "kein Bild"}, {"linien": "kein Bild"},
     {"flecken": "kein Bild"}, {"treue": "kein Bild"}, {"werte": {"noseWidth": 2}}, {"seed": -1},
 ])
 def test_weist_unbrauchbares_ab(aufbau, aenderung):
@@ -394,8 +394,10 @@ def test_ohne_saum_faerbt_nur_den_hellen_rand_der_haut():
     bild = np.full((200, 200, 3), (149, 145, 139), np.uint8)
     bild[:, 98:100] = 220
     bild[:, 100:] = (120, 80, 60)
+    bild[90:94, 102:104] = 230  # Glanzlicht dicht am Rand
     neu = np.array(angleichen.ohne_saum(Image.fromarray(bild), haut, haut, (149, 145, 139))).astype(int)
     assert neu[:, 98:100].max() < 175 and np.abs(neu[:, 110:] - (120, 80, 60)).max() == 0
+    assert neu[90:94, 102:104].min() == 230
 
 
 def test_nur_feines_behaelt_licht_und_farbe():
@@ -404,3 +406,16 @@ def test_nur_feines_behaelt_licht_und_farbe():
     hart = (vorher * 1.4 + zufall.normal(0, 8, (200, 200, 1))).clip(0, 255).astype(np.uint8)
     neu = np.array(angleichen.nur_feines(Image.fromarray(hart), Image.fromarray(vorher), None, np.ones((200, 200), np.float32)))
     assert np.abs(neu.mean((0, 1)) - (150, 110, 90)).max() < 2 and neu.std((0, 1)).min() > 5
+
+
+def test_auflegen_behaelt_das_gesicht_von_vorn_ohne_dunklen_saum():
+    kopf = np.zeros((200, 160), np.uint8)
+    kopf[20:180, 40:120] = 255
+    treu = np.zeros((200, 160), np.float32)
+    treu[40:160, 40:90] = 1  # reicht bis an den Umriss
+    front = np.full((200, 160, 3), 56, np.uint8)
+    front[kopf > 0] = (200, 150, 120)
+    ki = np.full((200, 160, 3), 149, np.uint8)
+    neu = np.array(angleichen.auflegen(*map(Image.fromarray, (ki, front)), treu, Image.fromarray(kopf)))
+    assert np.abs(neu[100, 60].astype(int) - (200, 150, 120)).max() <= 2
+    assert (neu[:, :40] == 149).all() and (neu[:, 110:] == 149).all()
