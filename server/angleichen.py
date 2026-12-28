@@ -474,6 +474,47 @@ def hals(ki: Image.Image, punkte: np.ndarray, haut: np.ndarray, vorher: Image.Im
     return _uebernimm(alt, nachher, wo)
 
 
+def ohne_leuchten(ki: Image.Image, vorher: Image.Image, punkte: np.ndarray) -> Image.Image:
+    """Nase, Stirn und Lippen werden höchstens wenig bunter als im Bild `vorher`, die Lippen auch kaum heller.
+
+    Das Fotomodell malt sie auf dunklerer Haut gern orange und grell, als leuchteten sie. Es zählt der Unterschied zu den
+    Wangen, und nur der grobe Ton ändert sich. Das gilt auch für die Haut im Bart, die Haare selbst haben kaum Farbe.
+    """
+    breite = float(np.ptp(punkte[SCHLAEFEN, 0]))
+    if frontal(punkte) < -0.1 or breite < 50:
+        return ki
+    neu, alt = _lab(ki), _lab(vorher)
+    gesicht, lippen = (np.zeros(neu.shape[:2], np.uint8) for _ in range(2))
+    cv2.fillConvexPoly(gesicht, cv2.convexHull(punkte[OVAL].round().astype(np.int32)), 1)
+    cv2.fillPoly(lippen, [punkte[AUSSEN].round().astype(np.int32)], 1)
+    offen = augen_und_zaehne(punkte, neu.shape[:2])
+    lippen = lippen * (1 - offen)
+    rest = gesicht * (1 - lippen) * (1 - offen)
+    r = max(2, round(0.06 * breite))
+    orte = punkte[[50, 280, 117, 346]].round().astype(int).clip(r, None)
+
+    def wangen(lab: np.ndarray) -> np.ndarray:
+        return np.median(np.concatenate([lab[y - r:y + r, x - r:x + r].reshape(-1, 3) for x, y in orte]), 0)
+
+    def bunt(lab: np.ndarray) -> np.ndarray:
+        return np.linalg.norm(lab[..., 1:], axis=-1)
+
+    wange_neu, wange_alt = wangen(neu), wangen(alt)
+    farbe_neu, farbe_alt = (float(bunt(w[None])[0]) for w in (wange_neu, wange_alt))
+    for wo, mehr, auch_hell in ((rest, 3, False), (lippen, 7, True)):
+        wo = wo.astype(np.float32)
+        grob_neu, grob_alt = (_verwischt(np.dstack([b[..., 0], bunt(b)]), wo, 0.025 * breite) for b in (neu, alt))
+        erlaubt = grob_alt + (4 + wange_neu[0] - wange_alt[0], mehr + farbe_neu - farbe_alt)
+        erlaubt[..., 1] = np.maximum(erlaubt[..., 1], 0.6 * farbe_neu)  # sonst wird Haut im Bart grau
+        faktor = np.clip(erlaubt / np.maximum(grob_neu, 1), 0.4, 1)
+        deckung = (cv2.GaussianBlur(wo, (0, 0), 0.006 * breite) * (wo > 0))[..., None]
+        neu[..., 1:] *= 1 + (faktor[..., 1:] - 1) * deckung
+        if auch_hell:
+            neu[..., :1] *= 1 + (faktor[..., :1] - 1) * deckung
+    rgb = cv2.cvtColor(neu.astype(np.float32), cv2.COLOR_LAB2RGB)
+    return Image.fromarray((np.clip(rgb, 0, 1) * 255).round().astype(np.uint8))
+
+
 def hellerer_hals(ki: Image.Image, punkte: np.ndarray, haut: np.ndarray) -> Image.Image:
     """Bei dunkler Haut malt das erste Modell den Hals fast schwarz und grau, das Fotomodell hielte ihn für einen Rollkragen.
 

@@ -696,7 +696,10 @@ class Bildmodell:
             ki = mit_front(ki, rendering)
         punkte_ki = self._landmarken(ki) if punkte is not None else None
         if punkte_ki is not None:
-            ki = angleichen.hals(angleichen.mund(ki, punkte_ki, punkte), punkte_ki, nackt, entwurf, 0.8 * reif)
+            ki = angleichen.mund(ki, punkte_ki, punkte)
+            if not seite:
+                ki = angleichen.ohne_leuchten(ki, entwurf, punkte_ki)
+            ki = angleichen.hals(ki, punkte_ki, nackt, entwurf, 0.8 * reif)
             if alt > 0:
                 ki = angleichen.hebe_brauen(angleichen.entspanne(ki, punkte_ki, tief), punkte_ki, tief)
             ki = angleichen.brauenfarbe(ki, punkte_ki, rendering, punkte, maske)
