@@ -10,6 +10,10 @@ import { Verlauf } from "./verlauf";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const HINTERGRUND = 0x383838;
+/** Rechts am Regler Details steht das Gesicht vor einer hellen Wand wie im Fotostudio, bis zur Mitte vor dem dunklen Grau. */
+const wandanteil = (w: Readonly<Werte>) => Math.max(0, 2 * w.skinDetails - 1);
+const wandfarbe = (w: Readonly<Werte>) =>
+  [149, 145, 139].reduce((farbe, hell) => 256 * farbe + Math.round(56 + (hell - 56) * wandanteil(w)), 0);
 
 let werte: Werte = ausLink(location.hash.slice(1)) ?? standardwerte();
 let seed = 42;
@@ -153,7 +157,7 @@ async function starte(): Promise<void> {
     const f = geschminktes(bild, stand.werte, ausschnitt(stand.werte));
     const { canvas } = kiFlaeche;
     [canvas.width, canvas.height] = [bild.width, bild.height];
-    kiFlaeche.fillStyle = `#${HINTERGRUND.toString(16)}`;
+    kiFlaeche.fillStyle = `#${wandfarbe(stand.werte).toString(16)}`;
     kiFlaeche.fillRect(0, 0, bild.width, bild.height);
     kiFlaeche.drawImage(f.canvas, 0, 0);
     szene.blendeRandAus(f, stand.werte);
@@ -211,13 +215,17 @@ async function starte(): Promise<void> {
     rahmen = neu;
   };
 
+  const stelleDar = () => {
+    szene.setzeWerte(werte);
+    $("buehne").style.setProperty("--wand", String(wandanteil(werte)));
+  };
   let geplant = false;
   const anwenden = () => {
     if (geplant) return;
     geplant = true;
     requestAnimationFrame(() => {
       geplant = false;
-      szene.setzeWerte(werte);
+      stelleDar();
       rahme();
       ki.geaendert();
     });
@@ -317,7 +325,7 @@ async function starte(): Promise<void> {
   $("als-bild").onclick = () => speichere(szene.aufnahme(2048, eigenerBlick, null, false).bild, "gesicht.png");
   $("als-ki-bild").onclick = () => speichere(vonVorn(eigenerBlick)
     ? kiFlaeche.canvas.toDataURL("image/png")
-    : szene.aufnahme(1024, { ...eigenerBlick, bildwinkel: ausschnitt(werte).bildwinkel }, HINTERGRUND, false, true).bild, "ki-gesicht.png");
+    : szene.aufnahme(1024, { ...eigenerBlick, bildwinkel: ausschnitt(werte).bildwinkel }, wandfarbe(werte), false, true).bild, "ki-gesicht.png");
   $("als-glb").onclick = async () =>
     speichere(new Blob([await szene.alsGlb()], { type: "model/gltf-binary" }), "gesicht.glb");
   $("als-werte").onclick = () =>
@@ -431,7 +439,7 @@ async function starte(): Promise<void> {
 
   feld.setze(werte);
   rahme();
-  szene.setzeWerte(werte);
+  stelleDar();
   merke();
   balken.remove();
   document.body.classList.add("bereit");

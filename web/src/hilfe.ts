@@ -12,7 +12,7 @@ export const HILFE: Record<Gruppe, { titel: Text; einleitung?: Text; regler: Rec
         "goes from neutral to joy on the right, and to the left through sadness, fear and disgust to anger. Halfway it is a slight smile or a slightly sad look."),
       faceGender: t("blendet stufenlos zwischen weiblichem und männlichem Gesicht.", "blends seamlessly between a female and a male face."),
       faceStyle: t("blendet zwischen einem realistischen und einem Cartoon-Gesicht.", "blends between a realistic and a cartoon face."),
-      skinDetails: t("stellt ein, wie viele Einzelheiten Haut und Haare zeigen: links glatt, in der Mitte wie auf einem Foto, rechts mit Poren und feinsten Haaren.", "sets how much detail skin and hair show: smooth on the left, like a photo in the middle, with pores and finest hairs on the right."),
+      skinDetails: t("stellt ein, wie viele Einzelheiten Haut und Haare zeigen: links glatt, rechts wie auf einem unbearbeiteten Foto vor heller Wand.", "sets how much detail skin and hair show: smooth on the left, like an unretouched photo in front of a bright wall on the right."),
       skinColor: t("bestimmt die Pigmentierung des Gesichts.", "sets the pigmentation of the face."),
     },
   },

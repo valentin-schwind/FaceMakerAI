@@ -40,7 +40,15 @@ svg .voll { fill: currentColor; stroke: none; }
   overflow: hidden;
   background: radial-gradient(ellipse 60% 75% at 50% 45%, #474747, #1c1c1c 70%, #0b0b0b);
 }
-#gesicht { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; outline-offset: -4px; }
+/* Helle Wand wie im Fotostudio, --wand kommt vom Regler Details. Um den Kopf dieselbe Farbe wie in `wandfarbe`. */
+#buehne::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 90% 100% at 50% 45%, #95918b 55%, #75726d);
+  opacity: var(--wand, 0);
+}
+#gesicht { position: relative; display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; outline-offset: -4px; }
 #gesicht:active { cursor: grabbing; }
 
 #ansicht {

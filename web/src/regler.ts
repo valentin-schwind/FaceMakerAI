@@ -118,7 +118,7 @@ export const REGLER: Regler[] = [
   besonders("general", "faceStyle", t("Stil", "Style"),
     [t("real", "real"), t("cartoon", "cartoon")], 0, blick(1.57, 0, 8, 0)),
   besonders("general", "skinDetails", t("Details", "Details"),
-    [t("glatt", "smooth"), t("scharf", "sharp")], 0.5, blick(0.8, 0, 6, -10)),
+    [t("glatt", "smooth"), t("fotoecht", "photoreal")], 0.5, blick(0.8, 0, 6, -10)),
   besonders("general", "skinColor", t("Hautfarbe", "Skin Color"),
     [t("dunkel", "dark"), t("hell", "bright")], 0.5, blick(1.57, 0, 9, 0)),
   besonders("hair", "hairColor", t("Haarfarbe", "Hair Color"), HAARE, 0.5, blick(0.8, 0.5, 9, 20), HAARVERLAUF),
