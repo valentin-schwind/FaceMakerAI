@@ -240,6 +240,6 @@ export const TEXTUREN: string[] = [
   "skin_age_female", "skin_age_male", "skin_freckles", "skin_moles", "skin_scar", "hair_grey", "bartform",
   ...HAARE.map((f) => `hair_${f}`),
   ...HAARE.flatMap((f) => ["thin", "normal", "thick"].map((d) => `eyebrows_${f}_${d}`)),
-  "skin_eyeshadow", "skin_lipstick", "skin_rouge", "lashes_female", "lashes_male", "shirt_grey",
+  "skin_eyeshadow", "skin_lipstick", "skin_rouge", "lashes_female", "lashes_male", "shirt_grey", "shirt_relief",
   "eye_white", "eye_details", ...IRIS.map((f) => `eye_${f}`),
 ];
