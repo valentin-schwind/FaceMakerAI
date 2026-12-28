@@ -264,6 +264,9 @@ vec4 kiHautUmher(sampler2D portraet, vec2 ort, vec2 weite) {
 
 /** Das eigene Porträt der Seite über dem, was das von vorn dort zeigt. */
 vec3 kiVonDerSeite(sampler2D portraet, sampler2D tiefe, vec4 p, float zugewandt, float anteil, vec3 bisher, vec3 modell, vec3 farbe) {
+  #ifdef STOFF
+    return bisher;
+  #endif
   if (anteil <= 0.0) return bisher;
   vec2 ort = p.xy / p.w * 0.5 + 0.5;
   vec4 ki = texture2D(portraet, ort);
@@ -322,6 +325,8 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
   float w = smoothstep(0.5, 1.0, ki.a);
   #ifdef WIMPERN
     return vec4(modell, w);
+  #elif defined(STOFF)
+    return vec4(modell, 1.0); // auch im KI-Bild ist der Pullover der des 3D-Modells, siehe zieheAn in szene.ts
   #else
     // Von vorn gilt das ganze Bild. Gedreht zählen nur Stellen, die es frontal zeigt: Seitlich ist es gedehnt, und am Hals
     // liegt darin der Schatten des Kinns.
@@ -334,8 +339,6 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
       haar = 1.0;
       // Haare sind im Porträt im Mittel nie heller als im Modell. Mehr kommt an den Spitzen vom Hintergrund.
       vec3 t = min(kiTon(ton, ort, 1.0), 1.2);
-    #elif defined(METALL)
-      vec3 t = kiTon(ton, ort, 2.0);
     #else
       vec3 t = vec3(1.0);
     #endif
@@ -428,6 +431,28 @@ vec3 relief(vec3 n) {
 }
 #endif
 
+#ifdef STOFF
+uniform sampler2D tRelief;
+/**
+ * Maschen, Nähte und Falten des Pullovers aus tools/pullover.py: Rot und Grün sagen, wie steil es nach rechts und oben in der
+ * Textur geht. So bleibt das Relief auch verkleinert richtig. "offen" sagt, wie viel Licht die Stelle erreicht.
+ */
+vec3 stoffrelief(vec3 n, out float offen) {
+  vec3 wert = texture2D(tRelief, vUv).rgb;
+  offen = 1.1 * wert.b;
+  vec2 steil = STEIGUNG * (2.0 * wert.rg - 1.0);
+  vec3 px = dFdx(-vBlick), py = dFdy(-vBlick);
+  vec2 dx = dFdx(vUv), dy = dFdy(vUv);
+  float det = dx.x * dy.y - dx.y * dy.x;
+  if (abs(det) < 1e-14) return n;
+  vec3 rechts = normalize((px * dy.y - py * dx.y) / det), hoch = normalize((py * dx.x - px * dy.x) / det);
+  vec3 r1 = cross(hoch, n), r2 = cross(n, rechts);
+  float spat = dot(rechts, r1);
+  if (abs(spat) < 0.05) return n;
+  return normalize(n - (steil.x * r1 + steil.y * r2) / spat);
+}
+#endif
+
 #ifdef HAUT
 varying vec3 vMund;
 uniform float mundOffen;
@@ -476,6 +501,10 @@ void licht(vec3 n, vec3 l, vec3 v, float staerke, inout vec3 matt, inout vec3 sp
   #ifdef HAUT
     matt += FARBE * staerke * mix(vec3(max(nl, 0.0)), vec3(0.5 * nl + 0.5), WEICH);
     spitze += GLANZ * staerke * glanz(n, l, v);
+  #elif defined(STOFF)
+    // Loses Garn streut das Licht um die Kante herum, und die feinen Härchen leuchten am Umriss leicht auf.
+    matt += staerke * max((nl + 0.15) / 1.15, 0.0);
+    spitze += staerke * max(nl + 0.3, 0.0) * pow(1.0 - max(dot(n, v), 0.0), 3.0);
   #else
     float d = max(nl, 0.0);
     vec3 h = normalize(l + v);
@@ -498,6 +527,10 @@ void main() {
   #ifdef RELIEF
     n = relief(n);
   #endif
+  #ifdef STOFF
+    float offen;
+    n = stoffrelief(n, offen);
+  #endif
   vec3 v = normalize(vBlick);
 
   vec3 matt = vec3(0.0), spitze = vec3(0.0);
@@ -517,8 +550,8 @@ void main() {
     if (ekel > 0.0) farbe *= 1.0 - nasenfalten() * vec3(0.85, 1.0, 1.05);
     imMund = smoothstep(0.2, 0.5, vMund.z) * min(1.0, 8.0 * mundOffen);
     if (imMund > 0.0) farbe = mix(farbe, mundhoehle(n, v, vMund.z), imMund);
-  #elif defined(METALL)
-    farbe *= matt + UMGEBUNG + spitze;
+  #elif defined(STOFF)
+    farbe *= (matt + UMGEBUNG + 0.35 * spitze) * offen;
   #else
     farbe = farbe * (matt + UMGEBUNG) + spitze;
   #endif
@@ -647,7 +680,7 @@ void main() {
     gl_FragColor = nurHals ? vec4(0.0, haut * vHals, 0.0, 1.0) : vec4(haar, haut * (1.0 - vHals), 0.0, 1.0);
   #elif defined(HAAR)
     gl_FragColor = nurHals ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
-  #elif defined(METALL)
+  #elif defined(STOFF)
     gl_FragColor = vec4(0.0, 0.0, 1.0, 1.0);
   #else
     gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);

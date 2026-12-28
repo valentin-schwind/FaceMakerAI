@@ -52,7 +52,9 @@ const NAH = 10;
 const FERN = 3000;
 /** Größe der Karte, die das 3D-Modell in Farbton und Schatten an das KI-Porträt angleicht. */
 const TON = { b: 64, h: 80 };
-const FLAECHE: Record<Teil, number> = { face: 1000, lashes: 1000, eyes: 512, shirt: 1000, hair: 1000, beard: 1000 };
+const FLAECHE: Record<Teil, [breite: number, hoehe: number]> = {
+  face: [1000, 1000], lashes: [1000, 1000], eyes: [512, 512], shirt: [4096, 2048], hair: [1000, 1000], beard: [1000, 1000],
+};
 
 const HAARMATERIAL = { defines: { HAAR: "", SPIEGELUNG: "0.0", SCHAERFE: "1.0" } };
 /** Materialwerte des alten FaceMaker, siehe shader.ts. */
@@ -60,7 +62,7 @@ const MATERIAL: Record<Teil, { defines: Record<string, string>; relief?: string 
   face: { defines: { HAUT: "", RELIEF: "0.5" } },
   eyes: { defines: { SPIEGELUNG: "0.0068", SCHAERFE: "1900.0", RELIEF: "0.05", ABDUNKELN: "0.9" }, relief: "eye_grey" },
   lashes: { defines: { WIMPERN: "", SPIEGELUNG: "0.0044", SCHAERFE: "30.0" } },
-  shirt: { defines: { SPIEGELUNG: "0.0044", SCHAERFE: "25.0", METALL: "", RELIEF: "0.3" } },
+  shirt: { defines: { STOFF: "", STEIGUNG: "1.5" }, relief: "shirt_relief" },
   hair: { defines: { ...HAARMATERIAL.defines, PUNKTE: String(PUNKTE) } },
   beard: { defines: { ...HAARMATERIAL.defines, BART: "" } },
 };
@@ -715,6 +717,57 @@ export class Gesichtsszene {
     this.zeichne();
   }
 
+  /**
+   * Zieht dem KI-Bild den Pullover des 3D-Modells an, in der vollen Größe des Bilds. Der vom Server ist kleiner gerendert und
+   * deshalb unscharf, und auf den Seiten malt ihn das Bildmodell jedes Mal anders.
+   */
+  zieheAn(ziel: CanvasRenderingContext2D, form: Werte, blick: Blick): void {
+    const { width: b, height: h } = ziel.canvas;
+    // Doppelt so groß gerendert, dann werden die feinen Maschen beim Verkleinern weich wie auf einem Foto.
+    const [pullover, schatten, rest] = [neueFlaeche(2 * b, 2 * h), neueFlaeche(b, h), neueFlaeche(b, h)];
+    const weich = (weite: number) => `blur(${(weite * b) / 1152}px)`;
+    const umriss = (teil: Teil, ziel: CanvasRenderingContext2D, fach: number) => {
+      this.renderer.setClearColor(0, 0);
+      this.nurTeil(teil, (f, kante) => {
+        f.fillStyle = "#000";
+        f.fillRect(0, 0, kante, kante);
+      }, fach * b, fach * h, blick, () => ziel.drawImage(this.renderer.domElement, 0, 0));
+    };
+    this.mitWerten(form, () => {
+      umriss("shirt", pullover, 2);
+      // Der Kragen steht etwas ab und wirft einen weichen Schatten auf den Hals, aber nicht auf Haare davor.
+      for (const [weite, staerke] of [[3, 0.3], [14, 0.25]]) {
+        schatten.filter = weich(weite);
+        schatten.globalAlpha = staerke;
+        schatten.drawImage(pullover.canvas, 0, 0, b, h);
+      }
+      schatten.filter = "none";
+      schatten.globalAlpha = 1;
+      schatten.globalCompositeOperation = "destination-in";
+      umriss("face", schatten, 1);
+      // Neben der Schulter lässt das Bildmodell manchmal einen Saum seines eigenen Pullovers stehen. Offenes Haar liegt dort zu nah.
+      if (form.hairLength < 0.5) {
+        rest.filter = weich(9);
+        for (let i = 0; i < 8; i++) rest.drawImage(pullover.canvas, 0, 0, b, h); // so oft, bis der weiche Rand deckt
+        rest.globalCompositeOperation = "destination-out";
+        rest.filter = weich(1);
+        this.renderer.setClearColor(0, 0);
+        this.rendere(b, h, blick, () => { for (let i = 0; i < 4; i++) rest.drawImage(this.renderer.domElement, 0, 0); });
+      }
+      pullover.globalCompositeOperation = "source-in";
+      this.renderer.setClearColor(0, 0);
+      this.rendere(2 * b, 2 * h, blick, () => pullover.drawImage(this.renderer.domElement, 0, 0));
+    });
+    ziel.save();
+    ziel.imageSmoothingQuality = "high";
+    ziel.globalCompositeOperation = "destination-out";
+    ziel.drawImage(rest.canvas, 0, 0);
+    ziel.globalCompositeOperation = "source-atop";
+    ziel.drawImage(schatten.canvas, 0, 0);
+    ziel.drawImage(pullover.canvas, 0, 0, b, h);
+    ziel.restore();
+  }
+
   /** Lässt ein freigestelltes KI-Porträt zu den Rändern hin ausblenden. Dort geht der Pullover in den des 3D-Modells über. */
   blendeRandAus(ziel: CanvasRenderingContext2D, form: Werte): void {
     const { width: b, height: h } = ziel.canvas;
@@ -824,7 +877,7 @@ export class Gesichtsszene {
 
   private baueTeil(teil: Teil): void {
     const flaeche = document.createElement("canvas");
-    flaeche.width = flaeche.height = FLAECHE[teil];
+    [flaeche.width, flaeche.height] = FLAECHE[teil];
     this.flaechen[teil] = flaeche.getContext("2d")!;
     this.texturen[teil] = this.alsTextur(flaeche);
 

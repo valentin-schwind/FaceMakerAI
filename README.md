@@ -54,6 +54,7 @@ Anmeldung gibt es nicht.
 | `server/bildmodell.py` | Rendering, Tiefenkarte und Kanten zu realistischem Bild |
 | `server/angleichen.py` | rückt den Mund auf seinen Platz, gleicht Farben an und stellt den Kopf frei |
 | `tools/assets_konvertieren.py` | erzeugt `web/public/assets` aus dem alten Repo |
+| `tools/pullover.py` | webt den Stoff des Pullovers: Maschen, Bündchen, Nähte und Falten |
 | `tools/haut_ebenen.py` | erzeugt die Texturen für Falten, Sommersprossen, Muttermale, Narbe, Bart und graues Haar |
 
 ### Wie das KI-Gesicht entsteht
@@ -117,6 +118,14 @@ orange, sie werden höchstens wenig bunter als die Wangen (`hals`).
 Das Bildmodell passt die Brauen gern den Haaren an. Der Server bringt sie danach auf die Farbe des 3D-Modells, gemessen an
 der Haut um sie herum (`brauenfarbe` in `server/angleichen.py`). Männern ohne Bart zeichnet das Modell gern Stoppeln, die nimmt der
 Server vor dem Nachzeichnen weg (`rasiere`).
+
+### Wie der Pullover entsteht
+
+`tools/pullover.py` rechnet den grau melierten Sweatshirtstoff aus: jede Masche, das gerippte Bündchen, die Steppnähte und
+einzelne Fasern in ihrer echten Größe. Die Falten sind einzeln angelegt, jede mit eigener Länge, Breite, Richtung und
+Tiefe, und eine Stoffsimulation lässt sie auf dem Körper zurechtrutschen. `FALTENWURF` wählt einen anderen Zufall. Das Ergebnis sind eine Farb- und eine Relieftextur, beleuchtet wird im Shader. Der Bildserver bekommt den Pullover
+nur im Rendering zu sehen. Danach legt die Seite ihn in voller Schärfe auf das KI-Bild (`zieheAn` in `web/src/szene.ts`), deshalb
+sieht er im 3D-Modell, im KI-Bild und beim Drehen gleich aus.
 
 ### Alter, Haut, Bart und Herkunft
 
