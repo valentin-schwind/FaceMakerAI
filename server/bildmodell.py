@@ -609,7 +609,7 @@ class Bildmodell:
             if alt > 0:
                 ki = angleichen.entspanne(ki, punkte_ki, tief)
             ki = angleichen.hautton(ki, punkte_ki, rendering, punkte, haut)
-            ki = angleichen.hals(ki, punkte_ki, nackt)
+            ki = angleichen.hellerer_hals(angleichen.hals(ki, punkte_ki, nackt), punkte_ki, nackt)
             ki = angleichen.brauenfarbe(ki, punkte_ki, rendering, punkte, maske, werte.get("eyebrowsLength", 0.5))
             if bartlos > 0:
                 ki = angleichen.rasiere(ki, punkte_ki, bartlos)
@@ -653,7 +653,7 @@ class Bildmodell:
             ki = ki.resize(groesse, Image.Resampling.LANCZOS)
             punkte_ki = self._landmarken(ki) if punkte is not None else None
             if punkte_ki is not None:
-                ki = angleichen.hals(angleichen.mund(ki, punkte_ki, punkte), punkte_ki, nackt, entwurf)
+                ki = angleichen.hals(angleichen.mund(ki, punkte_ki, punkte), punkte_ki, nackt, entwurf, 0.8 * reif)
                 if alt > 0:
                     ki = angleichen.hebe_brauen(angleichen.entspanne(ki, punkte_ki, tief), punkte_ki, tief)
                 ki = angleichen.brauenfarbe(ki, punkte_ki, rendering, punkte, maske)

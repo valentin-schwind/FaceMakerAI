@@ -440,18 +440,17 @@ def ohne_gesicht(punkte: np.ndarray, haut: np.ndarray, rand: float = 0) -> np.nd
     return haut * (1 - gesicht).astype(np.float32)
 
 
-def hals(ki: Image.Image, punkte: np.ndarray, haut: np.ndarray, vorher: Image.Image | None = None) -> Image.Image:
-    """Nimmt Hals und Ohren den Orangestich.
+def hals(ki: Image.Image, punkte: np.ndarray, haut: np.ndarray, vorher: Image.Image | None = None, anteil: float = 0) -> Image.Image:
+    """Nimmt Hals und Ohren den Orangestich, sie werden höchstens wenig bunter als die Wangen.
 
-    Sie werden höchstens wenig bunter als die Wangen, und der Hals bleibt bei dunkler Haut nicht viel dunkler als sie. Mit dem
-    Bild `vorher` behalten sie auch im Großen dessen Licht und Farbe, sonst wird unter dem Kinn alles zu dunkel.
+    Vom Bild `vorher` behalten sie zu diesem `anteil` Licht und Farbe im Großen, sonst wird ein alter Hals unter dem Kinn hart.
     """
     breite = float(np.ptp(punkte[SCHLAEFEN, 0]))
     if frontal(punkte) < -0.1 or breite < 50:
         return ki
     haut = ohne_gesicht(punkte, haut)
-    if vorher is not None:
-        ki = ton(ki, vorher, haut, 0.8)
+    if vorher is not None and anteil > 0:
+        ki = ton(ki, vorher, haut, anteil)
     alt = _lab(ki)
     r = max(2, round(0.06 * breite))
     orte = punkte[[50, 280, 117, 346]].round().astype(int).clip(r, None)
@@ -459,14 +458,33 @@ def hals(ki: Image.Image, punkte: np.ndarray, haut: np.ndarray, vorher: Image.Im
     wo = cv2.GaussianBlur(haut, (0, 0), 0.02 * breite) * haut
     farbe = _verwischt(alt[..., 1:], np.maximum(haut, 1e-4), 0.03 * breite)
     nachher = alt.copy()
-    y = np.arange(len(haut))[:, None]
-    unten = (haut > 0.5) & (y > punkte[152, 1])  # der Hals unter der Kinnspitze
-    if unten.sum() > 200:
-        heller = np.clip((wange[0] - 20) / max(float(np.median(alt[unten, 0])), 1), 1, 2)
-        mund, kinn = punkte[17, 1], punkte[152, 1]
-        nachher[..., 0] *= 1 + (heller - 1) * np.clip((y - mund) / max(kinn - mund, 1), 0, 1)
     nachher[..., 1:] += np.minimum(1.2 * np.maximum(wange[1:], 0) - farbe, 0)
     return _uebernimm(alt, nachher, wo)
+
+
+def hellerer_hals(ki: Image.Image, punkte: np.ndarray, haut: np.ndarray) -> Image.Image:
+    """Bei dunkler Haut malt das erste Modell den Hals fast schwarz und grau, das Fotomodell hielte ihn für einen Rollkragen.
+
+    Er wird nicht viel dunkler und fast so bunt wie die Wangen. Nur der grobe Ton ändert sich, sonst träte Rauschen hervor.
+    """
+    breite = float(np.ptp(punkte[SCHLAEFEN, 0]))
+    haut = ohne_gesicht(punkte, haut)
+    mund, kinn = punkte[17, 1], punkte[152, 1]
+    zeile = np.arange(len(haut))[:, None]
+    unten = (haut > 0.5) & (zeile > kinn)
+    if frontal(punkte) < -0.1 or breite < 50 or unten.sum() < 200:
+        return ki
+    alt = _lab(ki)
+    r = max(2, round(0.06 * breite))
+    orte = punkte[[50, 280, 117, 346]].round().astype(int).clip(r, None)
+    wange = np.median(np.concatenate([alt[y - r:y + r, x - r:x + r].reshape(-1, 3) for x, y in orte]), 0)
+    heller = np.clip((wange[0] - 18) / max(float(np.median(alt[unten, 0])), 1), 1, 2.2)
+    if heller < 1.05:
+        return ki
+    grob = _verwischt(alt, np.maximum(haut, 1e-4), 0.03 * breite)
+    dazu = np.dstack([(heller - 1) * grob[..., 0], np.maximum(0.85 * wange[1:] - grob[..., 1:], 0)])
+    wo = np.clip((zeile - mund) / max(kinn - mund, 1), 0, 1) * cv2.GaussianBlur(haut, (0, 0), 0.02 * breite) * haut
+    return _uebernimm(alt, alt + dazu, wo.astype(np.float32))
 
 
 def _freie_haut(punkte: np.ndarray, haut: np.ndarray) -> np.ndarray:
@@ -554,11 +572,14 @@ def nur_feines(ki: Image.Image, vorher: Image.Image, punkte: np.ndarray | None, 
 def ohne_saum(ki: Image.Image, kopf: np.ndarray, haut: np.ndarray, wand: tuple[int, int, int]) -> Image.Image:
     """Vor heller Wand setzt das Fotomodell um dunkle Haut einen feinen hellen Saum, er bekommt hier die Farbe der Wand.
 
-    `kopf` ist der ganze Umriss mit Haaren und Pullover. Außerhalb wird die Wand gleich mit eingeebnet.
+    `kopf` ist der ganze Umriss mit Haaren und Pullover. Außerhalb wird die Wand gleich mit eingeebnet. Lücken in der Maske, etwa
+    an den Zähnen, zählen nicht.
     """
     bild = np.array(ki.convert("RGB")).astype(np.float32)
     kern = np.ones((2 * round(0.012 * ki.width) + 1,) * 2, np.uint8)
-    rand = np.maximum(cv2.dilate(haut, kern) - cv2.erode(haut, kern), 1 - cv2.dilate(kopf, kern))
+    umrisse, _ = cv2.findContours((kopf > 0.5).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    aussen = 1 - cv2.drawContours(np.zeros(kopf.shape, np.uint8), umrisse, -1, 1, cv2.FILLED)
+    rand = np.maximum(cv2.erode(aussen, kern), cv2.dilate(aussen, kern) * cv2.dilate(haut, kern))
     heller = np.clip((bild.min(-1) - np.mean(wand) + 4) / 8, 0, 1)  # so hell und zugleich farblos ist dort keine Haut
     wo = cv2.GaussianBlur((rand > 0.5) * heller, (0, 0), 0.7)[..., None]
     return Image.fromarray((bild + (np.array(wand) - bild) * wo).round().astype(np.uint8))
