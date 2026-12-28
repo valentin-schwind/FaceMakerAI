@@ -626,6 +626,11 @@ class Bildmodell:
             schnitt = cv2.GaussianBlur(cv2.erode((gekaemmt > 0.8).astype(np.float32), np.ones((13, 13))), (0, 0), 6)
             schnitt = Image.fromarray((255 * (2 * details - 1) * schnitt).round().astype(np.uint8))
             ki = Image.composite(start, ki, schnitt)
+        if seite and gekaemmt is not None and details > 0.5 and werte.get("beardLength", 0) > 0:
+            # Einen kurzen Bart lässt das erste Modell auf der Seite oft ganz weg.
+            bart = (1 - lang) * (maske - gekaemmt)
+            deckung = np.clip(2.5 * cv2.GaussianBlur(bart, (0, 0), 6), 0, 1) * (2 * details - 1)
+            ki = Image.composite(start, ki, Image.fromarray((255 * deckung).round().astype(np.uint8)))
         punkte_ki = self._landmarken(ki) if punkte is not None else None
         if punkte_ki is not None:
             ki = angleichen.mund(ki, punkte_ki, punkte)
