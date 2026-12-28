@@ -531,7 +531,8 @@ class Bildmodell:
         def fotografiere(ki: Image.Image, g: tuple[int, int], staerke: float) -> Image.Image:
             """Malt Haut, Haare und Licht in der Größe `g` wie auf einem Foto neu."""
             ki = ki.resize(g, Image.Resampling.LANCZOS)
-            frei = [m for m in (offen, kraus) if m is not None]
+            # Auf der Seite ist `offen` bei zurückgekämmtem Haar nur der Bart. Den malt es am besten von Anfang an frei.
+            frei = [m for m in (None if seite and gekaemmt is not None else offen, kraus) if m is not None]
             haar = np.maximum.reduce(frei) if frei else None
             # Der Hintergrund bleibt gleichmäßig grau, sonst lässt sich der Kopf schlechter freistellen.
             kopf = (np.array(umriss.convert("L")) > 2).astype(np.float32)
@@ -606,6 +607,8 @@ class Bildmodell:
             ki = ki.resize(groesse, Image.Resampling.LANCZOS)
         borsten_weg = 0.9 * bartlos * (1 - 0.7 * reif)  # Falten sind auch dunkle Striche
         gefleckt = any(werte.get(name, 0) > 0 for name in ("skinFreckles", "skinMoles", "skinScar"))
+        # Auf der Seite, solange dort kein Bart und keine Sommersprossen hingehören.
+        glatt = 0.0 if maske is None or gefleckt else 0.9 * max(0.0, 1 - 6 * werte.get("beardLength", 0))
         if seite:
             ki = angleichen.ton(ki, start, haut)
             if gekaemmt is not None:
@@ -630,7 +633,7 @@ class Bildmodell:
             # Einen kurzen Bart lässt das erste Modell auf der Seite oft ganz weg.
             bart = (1 - lang) * (maske - gekaemmt)
             deckung = np.clip(2.5 * cv2.GaussianBlur(bart, (0, 0), 6), 0, 1) * (2 * details - 1)
-            ki = Image.composite(start, ki, Image.fromarray((255 * deckung).round().astype(np.uint8)))
+            ki = Image.composite(verwische(rendering, bart, 0.8), ki, Image.fromarray((255 * deckung).round().astype(np.uint8)))
         punkte_ki = self._landmarken(ki) if punkte is not None else None
         if punkte_ki is not None:
             ki = angleichen.mund(ki, punkte_ki, punkte)
@@ -686,6 +689,8 @@ class Bildmodell:
             ki = angleichen.ton(ki, start, haut, 0.9, 0.035)
             if bartlos > 0:  # aus dem Bartschatten von vorn macht es sonst Borsten
                 ki = angleichen.ohne_borsten(ki, haut, borsten_weg)
+            if glatt > 0:
+                ki = angleichen.glatte_wange(ki, start, haut, maske, umriss, glatt)
             if gefleckt:  # Sommersprossen hält es für Bildfehler
                 ki = angleichen.flecken(ki, start, haut)
             ki = mit_front(ki, rendering)
@@ -714,6 +719,8 @@ class Bildmodell:
         ki = angleichen.nur_feines(ki, foto_klein, None if punkte_ki is None else punkte_ki * mass, haut)
         if seite and bartlos > 0 and not gefleckt:
             ki = angleichen.ohne_borsten(ki, haut, 0.8 * borsten_weg)
+        if seite and glatt > 0:
+            ki = angleichen.glatte_wange(ki, rendering, haut, maske, umriss, glatt)
         ki = mit_front(ki, rendering)
         if stoff is not None:  # die feinen Maschen verkraftet das Fotomodell auch beim Festhalten nicht
             ki = Image.composite(rendering, ki, lies(stoff, "L"))
@@ -730,7 +737,8 @@ class Bildmodell:
             ki = angleichen.stoff(ki, rendering, stoff)
         if details > 0.5:
             kopf = (np.array(umriss.convert("L")) > 2).astype(np.float32)
-            ki = angleichen.ohne_saum(ki, kopf if maske is None else np.maximum(kopf, maske), haut, wand)
+            ki = angleichen.ohne_saum(ki, kopf if maske is None else np.maximum(kopf, maske), haut, wand,
+                                      None if treu is None else cv2.resize(treu, groesse, interpolation=cv2.INTER_LINEAR))
         ki = angleichen.freistellen(
             ki, umriss, maske, gekaemmt, None if stoff is None else np.array(stoff).astype(np.float32) / 255,
             dicht_bis, entwurf)

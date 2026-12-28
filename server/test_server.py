@@ -432,6 +432,18 @@ def test_ohne_borsten_laesst_nur_den_bartschatten():
     assert np.abs(neu[300, 50] - (140, 105, 90)).max() <= 1
 
 
+def test_glatte_wange_hellt_nur_neben_dem_haar_auf():
+    haar = np.zeros((560, 896), np.float32)
+    haar[:, :200] = 1
+    start = np.full((560, 896, 3), (190, 140, 110), np.uint8)
+    bild = start.copy()
+    bild[270:290, 250:270] = bild[270:290, 700:720] = 90
+    neu = np.array(angleichen.glatte_wange(
+        *map(Image.fromarray, (bild, start)), 1 - haar, haar, Image.new("L", (896, 560), 200), 1.0)).astype(int)
+    assert neu[280, 260].min() > 100 and np.abs(neu[280, 260] - (190, 140, 110)).max() < 12
+    assert (neu[280, 710] == 90).all() and np.abs(neu[100, 400] - (190, 140, 110)).max() <= 1
+
+
 def test_glanzlicht_auf_heller_haut_ist_kein_saum():
     haut = np.zeros((200, 200), np.float32)
     haut[:, 100:] = 1
