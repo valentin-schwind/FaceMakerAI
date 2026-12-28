@@ -120,8 +120,8 @@ Server vor dem Nachzeichnen weg (`rasiere`).
 ### Wie der Pullover entsteht
 
 `tools/pullover.py` rechnet den grau melierten Sweatshirtstoff aus: jede Masche, das gerippte Bündchen, die Steppnähte und
-einzelne Fasern in ihrer echten Größe. Die Falten kommen aus einer Stoffsimulation, in der ein etwas zu weiter Pullover auf den
-Körper fällt. Das Ergebnis sind eine Farb- und eine Relieftextur, beleuchtet wird im Shader. Der Bildserver bekommt den Pullover
+einzelne Fasern in ihrer echten Größe. Die Falten sind einzeln angelegt, jede mit eigener Länge, Breite, Richtung und
+Tiefe, und eine Stoffsimulation lässt sie auf dem Körper zurechtrutschen. `FALTENWURF` wählt einen anderen Zufall. Das Ergebnis sind eine Farb- und eine Relieftextur, beleuchtet wird im Shader. Der Bildserver bekommt den Pullover
 nur im Rendering zu sehen. Danach legt die Seite ihn in voller Schärfe auf das KI-Bild (`zieheAn` in `web/src/szene.ts`), deshalb
 sieht er im 3D-Modell, im KI-Bild und beim Drehen gleich aus.
 

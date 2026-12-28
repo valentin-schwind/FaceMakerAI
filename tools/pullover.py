@@ -4,8 +4,8 @@ Aufruf:  python tools/pullover.py web/public/assets        (nach assets_konverti
 
 Das Netz des alten FaceMaker bleibt, bekommt aber neue Texturkoordinaten: ein gerader Streifen rund um den Hals, oben der
 Kragen. So hat der sichtbare Teil vorn viel mehr Bildpunkte als vorher. Jeder Bildpunkt kennt seinen Ort auf dem Körper, deshalb
-haben Maschen und Rippen überall ihre echte Größe. Die Falten stammen aus einer Stoffsimulation: Ein etwas zu weiter Pullover
-fällt auf den Körper.
+haben Maschen und Rippen überall ihre echte Größe. Die Falten sind einzeln angelegt, jede anders, und eine
+Stoffsimulation lässt sie danach auf dem Körper zurechtrutschen.
 
 Ergebnis:
   modelle.bin                   neue Texturkoordinaten des Pullovers
@@ -31,6 +31,7 @@ RIPPE = 0.0125  # Abstand der Rippen im Bündchen
 KANTE, NAHT = 0.835, 0.70  # Höhe im Streifen: oberer Rand des Kragens und Naht darunter
 STEIGUNG = 1.5  # so steil ist das Relief bei vollem Farbwert
 # So viele Bildpunkte bekommen die Teile des Streifens. Vorn und oben am meisten, dort sieht man hin.
+FALTENWURF = 7  # Startzahl des Zufalls für die Falten
 WARP_U = [0, 0.2, 0.8, 1], [0, 0.1, 0.9, 1]
 WARP_V = [0, 0.4, 1], [0, 0.34, 1]
 
@@ -150,7 +151,7 @@ def _falle(x, grund, normale, laengen, fest, schwer, runden, biegung):
     """Verschiebt die Punkte des Stoffs, bis er liegt: Fäden behalten ihre Länge, nichts dringt in den Körper."""
     h, b, _ = x.shape
     wege = np.array([(0, 1), (1, 0), (1, 1), (1, -1), (0, 2), (2, 0)])
-    kraefte = np.array([1.0, 1.0, 0.35, 0.35, biegung, biegung])
+    kraefte = np.array([1.0, 1.0, 0.35, 0.35])
     alt = x.copy()
     for runde in range(runden):
         v = x - alt
@@ -165,7 +166,7 @@ def _falle(x, grund, normale, laengen, fest, schwer, runden, biegung):
                 w = 0.0
                 s0 = s1 = s2 = 0.0
                 for z in range(6):
-                    di, dj, kraft = wege[z, 0], wege[z, 1], kraefte[z]
+                    di, dj, kraft = wege[z, 0], wege[z, 1], kraefte[z] if z < 4 else biegung[i, j]
                     for vorz in (1, -1):
                         a, c = i + vorz * di, (j + vorz * dj) % b
                         if a < 0 or a >= h:
@@ -208,22 +209,86 @@ def rundum_weich(feld: np.ndarray, weite: float) -> np.ndarray:
     return cv2.GaussianBlur(breiter, (0, 0), weite, borderType=cv2.BORDER_REPLICATE)[:, rand:-rand]
 
 
+def faltenwurf(zufall, grund: np.ndarray, normale: np.ndarray, v: np.ndarray, anzahl: int = 60) -> np.ndarray:
+    """Höhe einzelner Falten, die der Stoff schon mitbringt, jede mit eigener Länge, Breite, Richtung und Tiefe.
+
+    Sie laufen ungefähr dorthin, wohin das Gewicht der Ärmel zieht, aber keine genau so wie ihre Nachbarin.
+    """
+    hoehe = np.zeros(v.shape)
+    orte = np.argwhere((v > 0.15) & (v < NAHT - 0.02))
+    # Etwa die Hälfte beginnt am Kragen oder auf der Schulter, wo man sie sieht. Manche liegen dicht beieinander, andere allein.
+    oben = np.argwhere((v > 0.52) & (v < NAHT - 0.01) & (grund[..., 2] > -0.75))
+    for nummer in range(anzahl):
+        i, j = (oben if nummer % 2 else orte)[zufall.integers(len(oben if nummer % 2 else orte))]
+        p = grund[i, j].copy()
+        seite = np.sign(p[0]) or 1
+        achsel = np.array([0.86 * seite, -1.30, -0.32 if p[2] > -0.66 else -0.95]) - p
+        zug = achsel / np.linalg.norm(achsel) + zufall.uniform(0, 1.6) * np.array([0, -1.0, 0]) + zufall.normal(0, 0.45, 3)
+        lang, breit = zufall.uniform(0.10, 0.55), np.clip(np.exp(zufall.normal(np.log(0.028), 0.55)), 0.013, 0.085)
+        tief = breit * zufall.uniform(0.16, 0.42)
+        biegung, schief = zufall.normal(0, 1.6), zufall.uniform(-0.6, 0.6)
+        schritte = 24
+        weg, breiten = [], []
+        for k in range(schritte + 1):
+            i, j = np.unravel_index(np.argmin(((grund - p) ** 2).sum(-1)), v.shape)
+            if v[i, j] > NAHT - 0.005 or v[i, j] < 0.02:
+                break
+            p, n = grund[i, j] * 0.5 + p * 0.5, normale[i, j]
+            zug = zug - (zug @ n) * n
+            zug /= np.linalg.norm(zug)
+            weg.append((p.copy(), zug.copy(), n))
+            zug = zug + np.cross(n, zug) * (biegung + 2.0 * np.sin(5 * k / schritte + nummer)) * lang / schritte
+            p = p + zug * lang / schritte
+        if len(weg) < 6:
+            continue
+        beste, anteil, quer = np.full(v.shape, 1e9), np.zeros(v.shape), np.zeros(v.shape)
+        for k, (q, richtung, n) in enumerate(weg):
+            d = grund - q
+            laengs, zur_seite = d @ richtung, d @ np.cross(n, richtung)
+            weite = (d**2).sum(-1)
+            naeher = weite < beste
+            beste[naeher], quer[naeher] = weite[naeher], zur_seite[naeher]
+            anteil[naeher] = (k + laengs[naeher] / (lang / schritte)) / (len(weg) - 1)
+        # Zu den Enden hin läuft sie flach und breit aus, an einem Ende früher als am anderen.
+        gipfel = zufall.uniform(0.2, 0.6)
+        kraft = np.clip(np.where(anteil < gipfel, anteil / gipfel, (1 - anteil) / (1 - gipfel)), 0, 1)
+        kraft = kraft * kraft * (3 - 2 * kraft)
+        b = breit * (1.5 - 0.6 * kraft)
+        x = quer / b
+        x = x / np.where(x > 0, 1 + schief, 1 - schief)  # eine Flanke ist steiler
+        neu = tief * kraft * (np.exp(-(x**2)) - 0.25 * np.exp(-((np.abs(x) - 1.9) ** 2)))
+        hoehe += neu * (beste < (6 * breit) ** 2)
+    return hoehe
+
+
 def falten(ort: np.ndarray, normale: np.ndarray, v: np.ndarray) -> np.ndarray:
     """Lässt einen zu weiten Pullover auf den Körper fallen. Ergebnis: seine Höhe über dem Netz je Bildpunkt."""
-    zufall = np.random.default_rng(5)
-    # Der Stoff ist nicht überall gleich viel zu weit, sonst fiele er in gleichmäßige Falten wie ein Vorhang.
-    grob = [rundum_weich(zufall.normal(size=(64, 128)).astype(np.float32), weite) for weite in (7, 5)]
-    grob = [f / f.std() for f in grob]
+    zufall = np.random.default_rng(FALTENWURF)
 
-    def zugabe(b, h):
-        return np.clip(0.045 + 0.03 * cv2.resize(grob[0], (b, h), interpolation=cv2.INTER_CUBIC), 0.005, 0.12)
+    def feld(quer, hoch):
+        """Zufallsfeld mit Flecken dieser Größe, in Teilen des Umfangs und der Höhe. Mittel 0, Streuung 1."""
+        w = zufall.normal(size=(192, 3 * 384)).astype(np.float32)
+        w[:, :384] = w[:, 768:] = w[:, 384:768]
+        w = cv2.GaussianBlur(w, (0, 0), quer * 384, sigmaY=hoch * 192)[:, 384:768]
+        return (w - w.mean()) / w.std()
 
-    def huegel(b, h):
-        return cv2.resize(grob[1], (b, h), interpolation=cv2.INTER_CUBIC)
+    # Meist liegt der Stoff glatt an, nur an wenigen Stellen ist er zu weit, mal schmal, mal breit. Wäre er überall gleich weit,
+    # fiele er in gleichmäßige Wellen wie ein Vorhang.
+    weit = 0.03 * np.clip(feld(0.035, 0.10) - 0.8, 0, 1.5) + 0.03 * np.clip(feld(0.016, 0.07) - 1.0, 0, 1.5) + 0.002
+    lang = 0.03 * np.clip(feld(0.04, 0.05) - 0.8, 0, 1.5)
+    # Der Pullover sitzt nie ganz gerade: Hier und da ist er verzogen, dann laufen die Falten schräg.
+    schief = 0.010 * feld(0.05, 0.14)
+    steif = np.exp(0.7 * feld(0.03, 0.08))
+    hohl = np.clip(1 + 0.7 * feld(0.04, 0.10), 0, 2.5)
+    verrutscht = 0.006 * np.stack([feld(0.045, 0.12), feld(0.045, 0.12)], -1)
 
     x = None
-    for stufe, (b, runden) in enumerate(((192, 1500), (384, 900), (768, 300))):
+    for stufe, (b, runden) in enumerate(((384, 500), (768, 250))):
         h = b // 2
+
+        def gross(f, b=b, h=h):
+            return cv2.resize(f, (b, h), interpolation=cv2.INTER_LINEAR)
+
         # Weichgezeichnet, sonst drückten sich die Dreiecke des Netzes durch.
         grund, n = (rundum_weich(cv2.resize(f, (b, h), interpolation=cv2.INTER_AREA), b / 100).astype(np.float64) for f in (ort, normale))
         n /= np.linalg.norm(n, axis=-1, keepdims=True)
@@ -231,14 +296,19 @@ def falten(ort: np.ndarray, normale: np.ndarray, v: np.ndarray) -> np.ndarray:
         # Der Kragen sitzt fest. Quer ist der Stoff weiter als der Körper, das Bündchen zieht ihn an der Naht zusammen.
         fest = np.clip((hoehe - NAHT + 0.012) / 0.012, 0, 1).astype(np.float64)
         frei = np.clip((NAHT - hoehe) / 0.06, 0, 1)
+        if x is None:
+            wurf = faltenwurf(zufall, grund, n, hoehe)
+        # In den eigenen Falten liegt der Stoff ohne Spannung.
+        genaeht = grund + (cv2.resize(wurf, (b, h), interpolation=cv2.INTER_CUBIC) * frei)[..., None] * n
         laengen = np.zeros((6, h, b))
+        unten = np.clip((NAHT - 0.05 - hoehe) / 0.15, 0, 1)  # gleich unter der Naht hält das Bündchen den Stoff glatt
         for z, (di, dj) in enumerate(((0, 1), (1, 0), (1, 1), (1, -1), (0, 2), (2, 0))):
-            daneben = np.roll(grund, (-di, -dj), (0, 1))
-            weg = daneben - grund
-            quer, laengs = 1 + frei * zugabe(b, h), 1 + 0.012 * frei
-            laengen[z] = np.linalg.norm(weg, axis=-1) * (quer if di == 0 else laengs if dj == 0 else (quer + laengs) / 2)
+            weg = np.roll(genaeht, (-di, -dj), (0, 1)) - genaeht
+            quer, laengs = 1 + unten * gross(weit), 1 + frei * gross(lang)
+            schraeg = (quer + laengs) / 2 + dj * frei * gross(schief)
+            laengen[z] = np.linalg.norm(weg, axis=-1) * (quer if di == 0 else laengs if dj == 0 else schraeg)
         # Unter dem Schlüsselbein ist der Körper hohl, der Stoff spannt darüber. Das Gewicht der Ärmel zieht ihn zu den Achseln.
-        koerper = grund - 0.02 * (frei * np.clip(1 + 0.5 * huegel(b, h), 0, 2))[..., None] * n
+        koerper = grund - 0.004 * (unten * gross(hohl))[..., None] * n
         zug = np.zeros_like(grund)
         for seite, kraft in ((-1, 1.0), (1, 0.8)):
             achsel = np.exp(-((grund - (0.86 * seite, -1.30, -0.32)) ** 2).sum(-1) / (2 * 0.07**2))
@@ -246,12 +316,15 @@ def falten(ort: np.ndarray, normale: np.ndarray, v: np.ndarray) -> np.ndarray:
             fest = np.maximum(fest, np.clip(2 * achsel - 0.6, 0, 1))
         if x is None:
             rauh = cv2.GaussianBlur(zufall.normal(size=(h, b)), (0, 0), 2.5)
-            abstand = 0.004 * rauh / rauh.std() * frei
+            abstand = 0.001 * rauh / rauh.std() * frei + wurf * frei
+            um_hals = np.roll(grund, -1, 1) - np.roll(grund, 1, 1)
+            um_hals /= np.linalg.norm(um_hals, axis=-1, keepdims=True)
+            zug += (gross(verrutscht)[..., :1] * um_hals + gross(verrutscht)[..., 1:] * np.cross(n, um_hals)) * frei[..., None]
         else:
             abstand = cv2.resize(((x - vorher) * vorher_n).sum(-1), (b, h), interpolation=cv2.INTER_CUBIC)
             seitlich = cv2.resize(x - vorher - ((x - vorher) * vorher_n).sum(-1, keepdims=True) * vorher_n, (b, h), interpolation=cv2.INTER_CUBIC)
         start = grund + abstand[..., None] * n + (zug if x is None else seitlich)
-        x = _falle(start, koerper, n, laengen, fest, 4e-5 / 4 ** stufe, runden, 1.5)
+        x = _falle(start, koerper, n, laengen, fest, 2e-6 / 4 ** stufe, runden, 2.0 * gross(steif).astype(np.float64))
         vorher, vorher_n = grund, n
     # Höhe über dem Netz dort, wo der Stoff jetzt liegt
     hoehe = ((x - grund) * n).sum(-1)
