@@ -61,7 +61,7 @@ Anmeldung gibt es nicht.
 
 Die Seite schickt das gerenderte Gesicht und seine Tiefenkarte an den Server. Stable Diffusion XL (RealVisXL Lightning)
 macht daraus in sechs Schritten ein Porträt mit 640 × 800 Punkten. Es trifft Form, Alter und Ausdruck, malt Haut und Haare aber zu
-glatt. Deshalb malt ein zweites Modell (Realistic Vision, auf Grundlage von Stable Diffusion 1.5) das Bild von vorn wie auf einem
+glatt. Deshalb malt ein zweites Modell (Realistic Vision, auf Grundlage von Stable Diffusion 1.5) jedes Bild wie auf einem
 Foto nach, erst in derselben Größe, dann mit 1152 × 1440 Punkten. Der Regler „Details“ sagt, wie frei es dabei ist: Links bleibt
 die glatte Haut des ersten Modells, rechts sieht das Gesicht aus wie auf einem unbearbeiteten Foto. Dafür arbeitet das zweite
 Modell ohne Schnellverfahren, mit echter Führung und einem Gegentext (`GEGENTEXT`), und zeichnet im letzten Drittel frei, ohne
@@ -88,7 +88,9 @@ In der Mitte liegt das KI-Bild wie eine Haut auf dem 3D-Modell (`projiziere` in 
 Drehen und Verformen geht es mit, neue Farben werden darauf übertragen, und das nächste KI-Bild blendet weich darüber.
 Ruhen die Regler eine halbe Sekunde, rechnet der Server im Hintergrund noch je ein Bild für die linke und die rechte
 Seite. Grundlage ist der gedrehte Kopf, auf dem schon das Gesicht von vorn liegt. Wo es unverzerrt aufliegt, bleibt es
-unverändert, neu entstehen nur Schläfe, Wange, Ohr, Haare und Hals. Das Drehen selbst löst keine Rechnung aus. Solange
+unverändert (`auflegen`), neu entstehen nur Schläfe, Wange, Ohr, Haare und Hals, mit denselben beiden Modellen wie von
+vorn. Dafür kommt der gedrehte Kopf schon mit 1152 × 1440 Punkten an. Haut an der Schläfe, die beim Drehen hinter Haaren hervorkommt und auf
+keinem Bild zu sehen ist, bekommt die Farbe der Haut daneben. Das Drehen selbst löst keine Rechnung aus. Solange
 die Seiten fehlen, zeigen schräge Stellen die Farben des 3D-Modells, an das KI-Bild angeglichen. Strähnen, an deren Stelle
 die Bilder Haut zeigen, fallen beim Drehen weg, sonst stünden sie dort als harte Borsten.
 

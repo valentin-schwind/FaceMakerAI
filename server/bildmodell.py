@@ -127,6 +127,7 @@ class Einstellungen:
     foto_kanten: float = 0.6
     foto_steuerung_bis: float = 0.6  # danach zeichnet es frei, sonst werden aus den Kanten gezogene Linien
     gegen_bart: float = 0.5  # so stark steht bei einem Mann ohne Bart der Bart im Gegentext, ein Schatten darf bleiben
+    gegen_bart_seite: float = 1.0  # auf der Seite wird aus dem Schatten sonst ein borstiger Bart
     # Mit etwa 60 und mit 80 Jahren wird das Startbild um so viele Bildpunkte weichgezeichnet. Ab etwa 45 beschreibt der Text
     # ein um diesen Anteil des Reglers älteres Gesicht, und sein Unterschied zu einem mit 30 Jahren zählt um so viel mehr.
     falten_weich: tuple[float, float] = (1.2, 0.5)
@@ -520,13 +521,18 @@ class Bildmodell:
             kraus = gekaemmt * min(1.0, 2 * werte["originAfrican"])
 
         if self._gegentexte is None:
-            self._gegentexte = self.foto.encode_prompt([GEGENTEXT, "beard, stubble, " + GEGENTEXT], self.geraet, 1, False)[0]
-        gegen = torch.lerp(self._gegentexte[:1], self._gegentexte[1:], e.gegen_bart * bartlos)
+            davor = ("", "beard, stubble, ", "slicked back hair, ponytail, long hair, ")
+            self._gegentexte = self.foto.encode_prompt([d + GEGENTEXT for d in davor], self.geraet, 1, False)[0]
+        ohne_bart, mit_bart, langhaarig = self._gegentexte.split(1)
+        gegen = torch.lerp(ohne_bart, mit_bart, (e.gegen_bart_seite if seite else e.gegen_bart) * bartlos)
+        if seite and gekaemmt is not None:
+            gegen = gegen + langhaarig - ohne_bart
 
         def fotografiere(ki: Image.Image, g: tuple[int, int], staerke: float) -> Image.Image:
             """Malt Haut, Haare und Licht in der Größe `g` wie auf einem Foto neu."""
             ki = ki.resize(g, Image.Resampling.LANCZOS)
-            frei = [m for m in (offen, kraus) if m is not None]
+            # Auf der Seite ist `offen` bei zurückgekämmtem Haar nur der Bart. Den malt es am besten von Anfang an frei.
+            frei = [m for m in (None if seite and gekaemmt is not None else offen, kraus) if m is not None]
             haar = np.maximum.reduce(frei) if frei else None
             # Der Hintergrund bleibt gleichmäßig grau, sonst lässt sich der Kopf schlechter freistellen.
             kopf = (np.array(umriss.convert("L")) > 2).astype(np.float32)
@@ -536,7 +542,11 @@ class Bildmodell:
             fest[round(0.94 * len(fest)):] = 1  # dort setzt das Fotomodell sonst gern winzige Schriftzüge hin
             if stoff is not None:  # aus den Maschen des Pullovers werden sonst Schuppen
                 fest = np.maximum(fest, np.array(lies(stoff, "L")).astype(np.float32) / 255)
+            if treu is not None:
+                fest = np.maximum(fest, cv2.resize(treu, groesse, interpolation=cv2.INTER_LINEAR))
             spaet = [] if haar is None else [haar]
+            if seite and gekaemmt is not None:  # sonst kämmt es den Kurzhaarschnitt von vorn glatt nach hinten
+                spaet.append(gekaemmt)
             if punkte_ki is not None:
                 p = punkte_ki * groesse[0] / BREITE
                 # So klein malt es Pupillen und Zähne unsauber und einen alten Hals zu hart, das erste Modell kann das besser.
@@ -565,6 +575,9 @@ class Bildmodell:
 
             tiefe, linien = (b.resize(g, Image.Resampling.LANCZOS) for b in eigene)
             masken = [None if m is None else cv2.resize(m, g, interpolation=cv2.INTER_AREA) for m in (haar, maske)]
+            if seite and gekaemmt is not None:
+                ohne = cv2.resize(gekaemmt, g, interpolation=cv2.INTER_AREA)
+                masken = [ohne if masken[0] is None else np.maximum(masken[0], ohne), None]
             return self.foto(
                 prompt_embeds=foto,
                 negative_prompt_embeds=gegen,
@@ -592,16 +605,35 @@ class Bildmodell:
             ki = male(
                 start.resize(klein, Image.Resampling.LANCZOS), staerke, e.schritte, vorgaben(tiefe, linien, klein), halten=halten)
             ki = ki.resize(groesse, Image.Resampling.LANCZOS)
+        borsten_weg = 0.9 * bartlos * (1 - 0.7 * reif)  # Falten sind auch dunkle Striche
+        gefleckt = any(werte.get(name, 0) > 0 for name in ("skinFreckles", "skinMoles", "skinScar"))
+        # Auf der Seite, solange dort kein Bart und keine Sommersprossen hingehören.
+        glatt = 0.0 if maske is None or gefleckt else 0.9 * max(0.0, 1 - 6 * werte.get("beardLength", 0))
         if seite:
             ki = angleichen.ton(ki, start, haut)
             if gekaemmt is not None:
                 ki = angleichen.ton(ki, start, gekaemmt, 1.0)
-            if any(werte.get(name, 0) > 0 for name in ("skinFreckles", "skinMoles", "skinScar")):
+            if gefleckt:
                 ki = angleichen.flecken(ki, start, haut)
             if offen is not None:  # nur zusammenhängendes Haar, zwischen Barthaaren käme der Ton der Haut dazu
                 ki = angleichen.ton(ki, start, cv2.morphologyEx(offen, cv2.MORPH_OPEN, np.ones((9, 9))))
-        if treue is not None:
-            ki = Image.composite(scharf, ki, Image.fromarray(cv2.GaussianBlur(np.array(lies(treue, "L")), (0, 0), 7)))
+        treu = None if treue is None else np.array(lies(treue, "L")).astype(np.float32) / 255
+
+        def mit_front(ki: Image.Image, front: Image.Image) -> Image.Image:
+            return ki if treu is None else angleichen.auflegen(ki, front, treu, umriss)
+
+        ki = mit_front(ki, scharf)
+        if seite and gekaemmt is not None and details > 0.5:
+            # Von vorn macht das Fotomodell aus zurückgekämmtem Haar einen natürlichen Kurzhaarschnitt. Er liegt im Startbild
+            # schon auf dem Kopf, das erste Modell kämmt ihn wieder glatt.
+            schnitt = cv2.GaussianBlur(cv2.erode((gekaemmt > 0.8).astype(np.float32), np.ones((13, 13))), (0, 0), 6)
+            schnitt = Image.fromarray((255 * (2 * details - 1) * schnitt).round().astype(np.uint8))
+            ki = Image.composite(start, ki, schnitt)
+        if seite and gekaemmt is not None and details > 0.5 and werte.get("beardLength", 0) > 0:
+            # Einen kurzen Bart lässt das erste Modell auf der Seite oft ganz weg.
+            bart = (1 - lang) * (maske - gekaemmt)
+            deckung = np.clip(2.5 * cv2.GaussianBlur(bart, (0, 0), 6), 0, 1) * (2 * details - 1)
+            ki = Image.composite(verwische(rendering, bart, 0.8), ki, Image.fromarray((255 * deckung).round().astype(np.uint8)))
         punkte_ki = self._landmarken(ki) if punkte is not None else None
         if punkte_ki is not None:
             ki = angleichen.mund(ki, punkte_ki, punkte)
@@ -630,69 +662,86 @@ class Bildmodell:
             dicht_bis = 0.65
         elif offen is not None and werte.get("hairBangs", 0) > 0.2:
             dicht_bis = 0.5
-        if not seite:
-            geruempft = ekel(werte)
-            if punkte_ki is not None and geruempft:  # die Falten der gerümpften Nase malt keines der Modelle von selbst
-                ki = angleichen.relief(ki, punkte_ki, rendering, punkte, {"nasenfalten": geruempft})
-            if stoff is not None:  # der Rand unten bleibt stehen, dort muss schon jetzt der richtige Pullover liegen
-                ki = Image.composite(rendering, ki, lies(stoff, "L"))
-            if details > 0.5:  # vorher steht der Kopf schon vor dem dunklen Grau
-                kopf = angleichen.freistellen(
-                    ki, umriss, maske, gekaemmt, None if stoff is None else np.array(lies(stoff, "L")).astype(np.float32) / 255, dicht_bis)
-                deckung = np.array(kopf.getchannel("A"))
-                if offen is not None:  # dunkle Lücken zwischen den Strähnen sind Schatten, dort darf keine helle Wand durchscheinen
-                    dicht = cv2.erode(np.maximum((np.array(umriss.convert("L")) > 2).astype(np.float32), maske), np.ones((21, 21)))
-                    dicht = (255 * cv2.GaussianBlur(dicht, (0, 0), 4)).astype(np.uint8)
-                    deckung = np.maximum(deckung, dicht)
-                    kopf = Image.composite(ki, kopf.convert("RGB"), Image.fromarray(dicht))
-                ki = Image.new("RGB", groesse, wand)
-                ki.paste(kopf.convert("RGB"), mask=Image.fromarray(deckung))
-            entwurf = ki
-            freiheit = float(np.interp(details, (0, 0.5, 1), e.foto)) * zwischen((1.0, e.foto_ekel), geruempft)
-            ki = fotografiere(ki, klein, freiheit)
-            ki = ki.resize(groesse, Image.Resampling.LANCZOS)
-            punkte_ki = self._landmarken(ki) if punkte is not None else None
-            if punkte_ki is not None:
-                ki = angleichen.hals(angleichen.mund(ki, punkte_ki, punkte), punkte_ki, nackt, entwurf, 0.8 * reif)
-                if alt > 0:
-                    ki = angleichen.hebe_brauen(angleichen.entspanne(ki, punkte_ki, tief), punkte_ki, tief)
-                ki = angleichen.brauenfarbe(ki, punkte_ki, rendering, punkte, maske)
-                # Einen Teil der Schatten hat das Modell dabei wieder geglättet.
-                ki = angleichen.relief(ki, punkte_ki, rendering, punkte, {z: 0.6 * a for z, a in schattenzonen(werte).items()})
-                if geruempft:
-                    ki = angleichen.relief(ki, punkte_ki, rendering, punkte, {"nasenfalten": 0.8 * geruempft})
-            # Ab hier gilt die volle Größe, auch für alle Vorgaben.
-            mass = SCHARF / groesse[0]
-            groesse = (SCHARF, 32 * round(groesse[1] * mass / 32))
-            rendering, umriss = lies(bild, "RGB"), lies(tiefenkarte, "RGB")
-            maske, offen, gekaemmt, kraus = (
-                None if m is None else cv2.resize(m, groesse, interpolation=cv2.INTER_LINEAR) for m in (maske, offen, gekaemmt, kraus))
-            haut, nackt = (cv2.resize(m, groesse, interpolation=cv2.INTER_LINEAR) for m in (haut, nackt))
-            if flecken is not None:
-                flecken = flecken.resize(groesse, Image.Resampling.LANCZOS)
-            entwurf = entwurf.resize(groesse, Image.Resampling.LANCZOS)
-            foto_klein = ki.resize(groesse, Image.Resampling.LANCZOS)
-            ki = fotografiere(ki, groesse, float(np.interp(details, (0, 0.5, 1), e.foto_scharf)))
-            ki = angleichen.nur_feines(ki, foto_klein, None if punkte_ki is None else punkte_ki * mass, haut)
-            if stoff is not None:  # die feinen Maschen verkraftet das Fotomodell auch beim Festhalten nicht
-                ki = Image.composite(rendering, ki, lies(stoff, "L"))
-            if punkte_ki is not None:
-                ki = angleichen.hautton(ki, punkte_ki * mass, rendering, punkte * mass, haut, 0.5)
-                ki = angleichen.hals(ki, punkte_ki * mass, nackt)
-                ki = angleichen.poren(ki, punkte_ki * mass, haut, float(np.interp(details, (0, 0.5, 1), (0.35, 1, 1.6))))
-                ki = angleichen.relief(ki, punkte_ki * mass, rendering, punkte * mass, {"nasenfalten": 0.4 * geruempft})
+        geruempft = ekel(werte)
+        if punkte_ki is not None and geruempft:  # die Falten der gerümpften Nase malt keines der Modelle von selbst
+            ki = angleichen.relief(ki, punkte_ki, rendering, punkte, {"nasenfalten": geruempft})
+        if stoff is not None:  # der Rand unten bleibt stehen, dort muss schon jetzt der richtige Pullover liegen
+            ki = Image.composite(rendering, ki, lies(stoff, "L"))
+        if details > 0.5:  # vorher steht der Kopf schon vor dem dunklen Grau
+            kopf = angleichen.freistellen(
+                ki, umriss, maske, gekaemmt, None if stoff is None else np.array(lies(stoff, "L")).astype(np.float32) / 255, dicht_bis)
+            deckung = np.array(kopf.getchannel("A"))
+            if offen is not None:  # dunkle Lücken zwischen den Strähnen sind Schatten, dort darf keine helle Wand durchscheinen
+                dicht = cv2.erode(np.maximum((np.array(umriss.convert("L")) > 2).astype(np.float32), maske), np.ones((21, 21)))
+                dicht = (255 * cv2.GaussianBlur(dicht, (0, 0), 4)).astype(np.uint8)
+                deckung = np.maximum(deckung, dicht)
+                kopf = Image.composite(ki, kopf.convert("RGB"), Image.fromarray(dicht))
+            ki = Image.new("RGB", groesse, wand)
+            ki.paste(kopf.convert("RGB"), mask=Image.fromarray(deckung))
+        entwurf = ki
+        freiheit = float(np.interp(details, (0, 0.5, 1), e.foto)) * zwischen((1.0, e.foto_ekel), geruempft)
+        ki = fotografiere(ki, klein, freiheit)
+        ki = ki.resize(groesse, Image.Resampling.LANCZOS)
+        if seite:
+            if maske is not None:
+                ki = angleichen.ton(ki, entwurf, maske, 1.0)
+            # Beide Modelle setzen gern einen dunklen Fleck unter das Jochbein, den das Gesicht von vorn nicht hat.
+            ki = angleichen.ton(ki, start, haut, 0.9, 0.035)
+            if bartlos > 0:  # aus dem Bartschatten von vorn macht es sonst Borsten
+                ki = angleichen.ohne_borsten(ki, haut, borsten_weg)
+            if glatt > 0:
+                ki = angleichen.glatte_wange(ki, start, haut, maske, umriss, glatt)
+            if gefleckt:  # Sommersprossen hält es für Bildfehler
+                ki = angleichen.flecken(ki, start, haut)
+            ki = mit_front(ki, rendering)
+        punkte_ki = self._landmarken(ki) if punkte is not None else None
+        if punkte_ki is not None:
+            ki = angleichen.hals(angleichen.mund(ki, punkte_ki, punkte), punkte_ki, nackt, entwurf, 0.8 * reif)
+            if alt > 0:
+                ki = angleichen.hebe_brauen(angleichen.entspanne(ki, punkte_ki, tief), punkte_ki, tief)
+            ki = angleichen.brauenfarbe(ki, punkte_ki, rendering, punkte, maske)
+            # Einen Teil der Schatten hat das Modell dabei wieder geglättet.
+            ki = angleichen.relief(ki, punkte_ki, rendering, punkte, {z: 0.6 * a for z, a in schattenzonen(werte).items()})
+            if geruempft:
+                ki = angleichen.relief(ki, punkte_ki, rendering, punkte, {"nasenfalten": 0.8 * geruempft})
+        # Ab hier gilt die volle Größe, auch für alle Vorgaben.
+        mass = SCHARF / groesse[0]
+        groesse = (SCHARF, 32 * round(groesse[1] * mass / 32))
+        rendering, umriss = lies(bild, "RGB"), lies(tiefenkarte, "RGB")
+        maske, offen, gekaemmt, kraus = (
+            None if m is None else cv2.resize(m, groesse, interpolation=cv2.INTER_LINEAR) for m in (maske, offen, gekaemmt, kraus))
+        haut, nackt = (cv2.resize(m, groesse, interpolation=cv2.INTER_LINEAR) for m in (haut, nackt))
+        if flecken is not None:
+            flecken = flecken.resize(groesse, Image.Resampling.LANCZOS)
+        entwurf = entwurf.resize(groesse, Image.Resampling.LANCZOS)
+        foto_klein = ki.resize(groesse, Image.Resampling.LANCZOS)
+        ki = fotografiere(ki, groesse, float(np.interp(details, (0, 0.5, 1), e.foto_scharf)))
+        ki = angleichen.nur_feines(ki, foto_klein, None if punkte_ki is None else punkte_ki * mass, haut)
+        if seite and bartlos > 0 and not gefleckt:
+            ki = angleichen.ohne_borsten(ki, haut, 0.8 * borsten_weg)
+        if seite and glatt > 0:
+            ki = angleichen.glatte_wange(ki, rendering, haut, maske, umriss, glatt)
+        ki = mit_front(ki, rendering)
+        if stoff is not None:  # die feinen Maschen verkraftet das Fotomodell auch beim Festhalten nicht
+            ki = Image.composite(rendering, ki, lies(stoff, "L"))
+        if punkte_ki is not None:
+            ki = angleichen.hautton(ki, punkte_ki * mass, rendering, punkte * mass, haut, 0.5)
+            ki = angleichen.hals(ki, punkte_ki * mass, nackt)
+            ki = angleichen.poren(ki, punkte_ki * mass, haut, float(np.interp(details, (0, 0.5, 1), (0.35, 1, 1.6))))
+            ki = angleichen.relief(ki, punkte_ki * mass, rendering, punkte * mass, {"nasenfalten": 0.4 * geruempft})
         if flecken is not None:
             # Große Flecken und die Narbe glättet das Modell dabei, ein Hauch davon kommt deshalb noch einmal darüber.
             ki = ImageChops.multiply(ki, Image.blend(Image.new("RGB", groesse, "white"), flecken, e.nachtrag_flecken))
         if stoff is not None:
             stoff = lies(stoff, "L")
             ki = angleichen.stoff(ki, rendering, stoff)
-        if details > 0.5 and not seite:
+        if details > 0.5:
             kopf = (np.array(umriss.convert("L")) > 2).astype(np.float32)
-            ki = angleichen.ohne_saum(ki, kopf if maske is None else np.maximum(kopf, maske), haut, wand)
+            ki = angleichen.ohne_saum(ki, kopf if maske is None else np.maximum(kopf, maske), haut, wand,
+                                      None if treu is None else cv2.resize(treu, groesse, interpolation=cv2.INTER_LINEAR))
         ki = angleichen.freistellen(
             ki, umriss, maske, gekaemmt, None if stoff is None else np.array(stoff).astype(np.float32) / 255,
-            dicht_bis, None if seite else entwurf)
+            dicht_bis, entwurf)
         if offen is not None and not seite:  # die Seiten richten sich schon nach dem Bild von vorn
             ki = angleichen.haarfarbe(ki, rendering, offen, min(1.0, 2 * grau))
         # Das Gesicht von vorn, das auf der Seite schon liegt, hat sein Korn bereits.

@@ -389,14 +389,26 @@ def haarfarbe(ki: Image.Image, rendering: Image.Image, haare: np.ndarray, hell: 
     return neu
 
 
-def ton(ki: Image.Image, start: Image.Image, haut: np.ndarray, anteil: float = 0.7) -> Image.Image:
+def ton(ki: Image.Image, start: Image.Image, haut: np.ndarray, anteil: float = 0.7, weite: float = 0.07) -> Image.Image:
     """Bringt die Haut im Großen auf Helligkeit und Farbe des Startbilds. Einzelheiten bleiben, wie sie sind.
 
     So passt die Seite zum Bild von vorn, das im Startbild auf dem Kopf liegt.
     """
     neu, alt = (np.array(b.convert("RGB")).astype(np.float32) for b in (ki, start))
-    versatz = _verwischt(alt - neu, haut, 0.07 * ki.width) * cv2.GaussianBlur(haut, (0, 0), 2)[..., None]
+    versatz = _verwischt(alt - neu, haut, weite * ki.width) * cv2.GaussianBlur(haut, (0, 0), 2)[..., None]
     return Image.fromarray(np.clip(neu + anteil * versatz, 0, 255).round().astype(np.uint8))
+
+
+def auflegen(ki: Image.Image, front: Image.Image, treu: np.ndarray, umriss: Image.Image) -> Image.Image:
+    """Legt auf einer Seite das Gesicht von vorn (`front`) dorthin zurück, wo es unverzerrt aufliegt, mit weichem Rand.
+
+    Am Umriss des Kopfs endet es etwas früher, sonst käme der dunkle Hintergrund des Renderings als Saum mit.
+    """
+    r = ki.width / 896
+    wo = cv2.GaussianBlur(cv2.resize(treu, ki.size, interpolation=cv2.INTER_LINEAR), (0, 0), 7 * r)
+    kopf = (np.array(umriss.convert("L").resize(ki.size, Image.Resampling.BILINEAR)) > 2).astype(np.uint8)
+    wo = wo * np.clip((cv2.distanceTransform(kopf, cv2.DIST_L2, 5) - 3 * r) / (6 * r), 0, 1)
+    return Image.composite(front.convert("RGB"), ki.convert("RGB"), Image.fromarray((255 * wo).round().astype(np.uint8)))
 
 
 def hautton(
@@ -554,6 +566,41 @@ def korn(ki: Image.Image, wo: np.ndarray | None = None, staerke: float = 2.2) ->
     return Image.fromarray(np.clip(bild, 0, 255).round().astype(np.uint8), ki.mode)
 
 
+def ohne_borsten(ki: Image.Image, haut: np.ndarray, anteil: float) -> Image.Image:
+    """Hellt einzelne dunkle Barthaare auf der Haut auf, der Bartschatten dazwischen bleibt."""
+    bild = np.array(ki.convert("RGB")).astype(np.float32)
+    r = max(1, round(0.004 * ki.width))
+    gefuellt = cv2.morphologyEx(bild, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
+    ziel = cv2.GaussianBlur(gefuellt, (0, 0), r) - 6
+    innen = cv2.GaussianBlur(cv2.erode(haut, np.ones((2 * r + 1,) * 2, np.uint8)), (0, 0), 2)[..., None]
+    return Image.fromarray((bild + anteil * innen * np.maximum(ziel - bild, 0)).clip(0, 255).round().astype(np.uint8))
+
+
+def glatte_wange(
+    ki: Image.Image, start: Image.Image, haut: np.ndarray, haar: np.ndarray, tiefe: Image.Image, anteil: float,
+) -> Image.Image:
+    """Hellt auf einer Seite dunkle Flecken vor dem Ohr auf, sonst stehen dort halbe Koteletten oder ein grauer Schatten.
+
+    Gilt nur dicht unter dem Haar und nur auf der glatten Wange. Das Ohr mit seinen Schatten erkennt man an der Tiefenkarte.
+    """
+    bild, soll = (np.array(b.convert("RGB")).astype(np.float32) for b in (ki, start))
+    r = ki.width / 896
+
+    def scheibe(radius: float) -> np.ndarray:
+        return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * round(radius * r) + 1,) * 2)
+
+    form = cv2.GaussianBlur(np.array(tiefe.convert("L").resize(ki.size, Image.Resampling.BILINEAR)).astype(np.float32), (0, 0), 2 * r)
+    glatt = (np.abs(cv2.Laplacian(cv2.GaussianBlur(form, (0, 0), 3 * r), cv2.CV_32F, ksize=5)) * r * r < 1.5).astype(np.float32)
+    glatt = cv2.morphologyEx(glatt, cv2.MORPH_OPEN, scheibe(14))
+    nah = cv2.dilate((haar > 0.5).astype(np.float32), scheibe(130))
+    nah[:round(0.45 * ki.height)] = 0  # darüber liegen Augen, Brauen und der Haaransatz
+    wo = cv2.GaussianBlur(glatt * nah * cv2.erode((haar < 0.1).astype(np.float32), scheibe(4)) * haut, (0, 0), 6 * r) * haut
+    ziel = _verwischt(cv2.morphologyEx(bild, cv2.MORPH_CLOSE, scheibe(12)), haut, 8 * r)
+    ziel = np.minimum(np.maximum(ziel, _verwischt(soll, haut, 8 * r)), _verwischt(soll, haut, 8 * r) + 12)
+    fehlt = np.maximum(ziel - 4 - cv2.GaussianBlur(bild, (0, 0), 2.5 * r), 0)  # Poren bleiben
+    return Image.fromarray((bild + anteil * wo[..., None] * fehlt).clip(0, 255).round().astype(np.uint8))
+
+
 def nur_feines(ki: Image.Image, vorher: Image.Image, punkte: np.ndarray | None, haut: np.ndarray) -> Image.Image:
     """Nimmt aus `ki` nur feine Einzelheiten. Licht, Farbe und Bartschatten bleiben wie in `vorher`, sonst wird das Bild hart.
 
@@ -569,19 +616,30 @@ def nur_feines(ki: Image.Image, vorher: Image.Image, punkte: np.ndarray | None, 
     return Image.fromarray(neu.clip(0, 255).round().astype(np.uint8))
 
 
-def ohne_saum(ki: Image.Image, kopf: np.ndarray, haut: np.ndarray, wand: tuple[int, int, int]) -> Image.Image:
+def ohne_saum(
+    ki: Image.Image, kopf: np.ndarray, haut: np.ndarray, wand: tuple[int, int, int], fertig: np.ndarray | None = None,
+) -> Image.Image:
     """Vor heller Wand setzt das Fotomodell um dunkle Haut einen feinen hellen Saum, er bekommt hier die Farbe der Wand.
 
     `kopf` ist der ganze Umriss mit Haaren und Pullover. Außerhalb wird die Wand gleich mit eingeebnet. Lücken in der Maske, etwa
-    an den Zähnen, zählen nicht.
+    an den Zähnen, zählen nicht. Wo die Maske `fertig` deckt, liegt schon das Gesicht von vorn, das keinen Saum mehr hat.
     """
     bild = np.array(ki.convert("RGB")).astype(np.float32)
     kern = np.ones((2 * round(0.012 * ki.width) + 1,) * 2, np.uint8)
+    # Auf heller Haut fällt der Saum nicht auf, dort sind so helle Stellen Glanzlichter. Gemessen an den hellsten Stellen,
+    # von der Seite liegt auch bei heller Haut viel im Schatten.
+    dunkel = 1.0 if haut.sum() < 1 else np.interp(float(np.percentile(bild.mean(-1)[haut > 0.5], 90)), (138, 148), (1, 0))
     umrisse, _ = cv2.findContours((kopf > 0.5).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     aussen = 1 - cv2.drawContours(np.zeros(kopf.shape, np.uint8), umrisse, -1, 1, cv2.FILLED)
-    rand = np.maximum(cv2.erode(aussen, kern), cv2.dilate(aussen, kern) * cv2.dilate(haut, kern))
+    rand = np.maximum(cv2.erode(aussen, kern), cv2.dilate(aussen, kern) * cv2.dilate(haut, kern) * dunkel)
+    if fertig is not None:
+        rand = rand * (1 - cv2.dilate(fertig, kern) * (1 - aussen))
     heller = np.clip((bild.min(-1) - np.mean(wand) + 4) / 8, 0, 1)  # so hell und zugleich farblos ist dort keine Haut
-    wo = cv2.GaussianBlur((rand > 0.5) * heller, (0, 0), 0.7)[..., None]
+    hell = (rand > 0.5) * heller
+    # Nur was außen anhängt, ein Glanzlicht auf der Nase nicht.
+    _, teile = cv2.connectedComponents(np.maximum(hell > 0.1, aussen > 0).astype(np.uint8))
+    hell *= np.isin(teile, np.setdiff1d(np.unique(teile[aussen > 0]), 0))
+    wo = cv2.GaussianBlur(hell.astype(np.float32), (0, 0), 0.7)[..., None]
     return Image.fromarray((bild + (np.array(wand) - bild) * wo).round().astype(np.uint8))
 
 

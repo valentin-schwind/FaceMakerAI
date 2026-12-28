@@ -42,6 +42,8 @@ const FORMAT = 4 / 5;
 /** Inneres Ende der linken Braue in der Textur. */
 const BRAUENENDE = 0.46;
 
+/** Breite der fertigen KI-Bilder, wie in server/bildmodell.py. */
+const SCHARF = 1152;
 const ABSTAND = 1000;
 const GROESSE = 100;
 const RAD = Math.PI / 180;
@@ -343,7 +345,7 @@ export class Gesichtsszene {
       return t * t * (3 - 2 * t);
     };
     SEITEN.forEach((_, i) => {
-      ki.kiSeite.value[i] = alles ? this.seiteDa[i] * uebergang(4, 18, Math.abs(blick.drehung)) : 0;
+      ki.kiSeite.value[i] = alles ? this.seiteDa[i] * uebergang(2, 10, Math.abs(blick.drehung)) : 0;
     });
     ki.kiLinks.value = blick.drehung * SEITEN[0].drehung > 0;
     this.kulissen.forEach((kulisse, i) => {
@@ -537,13 +539,13 @@ export class Gesichtsszene {
   }
 
   /** Porträt und Tiefenkarte in fester Breite, als Vorlage für das Bildmodell oder zum Speichern. */
-  aufnahme(breite: number, blick: Blick, hintergrund: number | null, mitTiefe: boolean, mitKi = false) {
+  aufnahme(breite: number, blick: Blick, hintergrund: number | null, mitTiefe: boolean, mitKi = false, art = "image/png") {
     const r = this.renderer;
     let bild = "";
     let tiefe = "";
     r.setClearColor(new Color().setHex(hintergrund ?? 0, LinearSRGBColorSpace), hintergrund === null ? 0 : 1);
     this.rendere(breite, breite / FORMAT, blick, (kamera) => {
-      bild = r.domElement.toDataURL("image/png");
+      bild = r.domElement.toDataURL(art, 0.95);
       if (!mitTiefe) return;
       r.setClearColor(0, 1);
       this.szene.overrideMaterial = this.tiefe;
@@ -608,12 +610,24 @@ export class Gesichtsszene {
         linien,
         haare: this.haarmaske(breite, blick),
         stoff: this.stoffmaske(breite, blick),
-        ...this.aufnahme(breite, blick, hintergrund, true, true),
+        tiefe: this.ohneWimpern(() => this.aufnahme(breite, blick, hintergrund, true, true).tiefe),
+        // So groß wie das fertige Bild, sonst würde das aufliegende Gesicht unschärfer. Als PNG wäre das zu viel zum Senden.
+        bild: this.aufnahme(SCHARF, blick, hintergrund, false, true, "image/jpeg").bild,
         treue: this.treue(breite, blick),
       }));
     } finally {
       this.seiteDa.splice(0, 2, ...da);
       this.zeichneBald();
+    }
+  }
+
+  /** In der Tiefenkarte sind Wimpern eine dichte Fläche. Am Rand des gedrehten Gesichts bliebe sie als grauer Fleck stehen. */
+  private ohneWimpern<T>(aufnahme: () => T): T {
+    this.meshes.lashes.visible = false;
+    try {
+      return aufnahme();
+    } finally {
+      this.meshes.lashes.visible = true;
     }
   }
 

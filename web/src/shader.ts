@@ -243,6 +243,25 @@ vec3 kiUmfaerben(vec3 ki, vec3 vorher, vec3 farbe, vec3 modell, vec3 t) {
   return mix(dunkler, heller, step(vorher, farbe));
 }
 
+#ifdef HAUT
+/**
+ * Farbe der Haut in der Umgebung. Sie ist heller und wärmer als Haare, Stoff und Hintergrund. Im Alphakanal steht, wie viel
+ * davon dort zu sehen ist.
+ */
+vec4 kiHautUmher(sampler2D portraet, vec2 ort, vec2 weite) {
+  vec4 summe = vec4(0.0);
+  float da = 0.0;
+  for (int i = 0; i < 48; i++) {
+    float winkel = 2.4 * float(i);
+    vec4 dort = texture2D(portraet, ort + sqrt((float(i) + 0.5) / 48.0) * vec2(cos(winkel), sin(winkel)) * weite, 3.0);
+    float g = dort.a * pow(max(dort.r - dort.b, 0.0) * dort.g, 2.0);
+    summe += vec4(dort.rgb, 1.0) * g;
+    da += g;
+  }
+  return vec4(summe.rgb / max(summe.a, 1e-6), smoothstep(2e-5, 2e-4, da / 48.0));
+}
+#endif
+
 /** Das eigene Porträt der Seite über dem, was das von vorn dort zeigt. */
 vec3 kiVonDerSeite(sampler2D portraet, sampler2D tiefe, vec4 p, float zugewandt, float anteil, vec3 bisher, vec3 modell, vec3 farbe) {
   #ifdef STOFF
@@ -276,6 +295,16 @@ vec3 kiVonDerSeite(sampler2D portraet, sampler2D tiefe, vec4 p, float zugewandt,
   w *= smoothstep(0.1, 0.5, zugewandt);
   #ifdef HAUT
     w = mix(w, anteil * ki.a * kiFrei(tiefe, ort, p.w), imMund);
+    // Das gilt nur zwischen Augen und Ohr, Lidfalten, Nasenlöcher und Ohrmuscheln sind zu Recht dunkel.
+    float daneben = abs(vKi0.x / vKi0.w * 0.5);
+    // Wo keines der Bilder die Haut zeigt, etwa an der Schläfe hinter einer Strähne, wäre das 3D-Modell ein grauer, glatter Fleck.
+    float fehlt = anteil * (1.0 - max(w, kiBelegt)) * smoothstep(0.1, 0.5, zugewandt) * (1.0 - vHals.x) * (1.0 - imMund)
+      * (1.0 - smoothstep(0.0, 0.3, texture2D(tHaarform, vUv).a))
+      * smoothstep(0.2, 0.25, daneben) * (1.0 - smoothstep(0.27, 0.3, daneben));
+    if (fehlt > 0.0) {
+      vec4 haut = kiHautUmher(portraet, ort, 110.0 / vec2(textureSize(tiefe, 0)));
+      bisher = mix(bisher, haut.rgb, fehlt * haut.a);
+    }
   #endif
   kiBelegt = max(kiBelegt, w);
   return mix(bisher, kiUmfaerben(ki.rgb, texture2D(tKiFarbe[0], vUv).rgb, farbe, modell, vec3(1.0)), w);
@@ -369,7 +398,14 @@ vec4 kiSchicht(sampler2D portraet, sampler2D tiefe, sampler2D ton, sampler2D alt
         float warm = max(dort.r - dort.b, 0.0);
         innen += vec4(dort, 1.0) * (warm * warm + 1e-5);
       }
-      ersatz = max(ersatz, 0.72 * innen.rgb / innen.a * (1.0 - haar) * (1.0 - vHals.x) * smoothstep(0.23, 0.28, abs(ort.x - 0.5)));
+      vec3 haut = innen.rgb / innen.a;
+      float daneben = abs(ort.x - 0.5);
+      // Vor dem Ohr ist die Haut des Modells grau. Das Bildmodell hielte das in der Vorlage der Seite für einen Schatten.
+      vec3 umher = kiHautUmher(portraet, vec2(mix(ort.x, 0.5, 0.2), ort.y), vec2(0.09, 0.08)).rgb;
+      float hell = clamp(dot(ersatz, vec3(0.33)) / max(dot(umher, vec3(0.33)), 0.02), 0.78, 1.0);
+      ersatz = mix(ersatz, umher * hell, 0.85 * (1.0 - haar) * (1.0 - vHals.x)
+        * smoothstep(0.19, 0.24, daneben) * (1.0 - smoothstep(0.27, 0.3, daneben)));
+      ersatz = max(ersatz, 0.72 * haut * (1.0 - haar) * (1.0 - vHals.x) * smoothstep(0.23, 0.28, daneben));
     #endif
     #ifdef HAUT
       ersatz = mix(ersatz, modell, imMund);

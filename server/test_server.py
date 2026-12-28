@@ -54,7 +54,7 @@ def test_erzeugt_ein_bild_und_liefert_die_seite(aufbau):
 
 
 @pytest.mark.parametrize("aenderung", [
-    {"bild": "kein Bild"}, {"tiefe": als_text(1409)}, {"haare": "kein Bild"}, {"stoff": "kein Bild"}, {"linien": "kein Bild"},
+    {"bild": "kein Bild"}, {"tiefe": als_text(1441)}, {"haare": "kein Bild"}, {"stoff": "kein Bild"}, {"linien": "kein Bild"},
     {"flecken": "kein Bild"}, {"treue": "kein Bild"}, {"werte": {"noseWidth": 2}}, {"seed": -1},
 ])
 def test_weist_unbrauchbares_ab(aufbau, aenderung):
@@ -394,8 +394,10 @@ def test_ohne_saum_faerbt_nur_den_hellen_rand_der_haut():
     bild = np.full((200, 200, 3), (149, 145, 139), np.uint8)
     bild[:, 98:100] = 220
     bild[:, 100:] = (120, 80, 60)
+    bild[90:94, 102:104] = 230  # Glanzlicht dicht am Rand
     neu = np.array(angleichen.ohne_saum(Image.fromarray(bild), haut, haut, (149, 145, 139))).astype(int)
     assert neu[:, 98:100].max() < 175 and np.abs(neu[:, 110:] - (120, 80, 60)).max() == 0
+    assert neu[90:94, 102:104].min() == 230
 
 
 def test_nur_feines_behaelt_licht_und_farbe():
@@ -404,3 +406,49 @@ def test_nur_feines_behaelt_licht_und_farbe():
     hart = (vorher * 1.4 + zufall.normal(0, 8, (200, 200, 1))).clip(0, 255).astype(np.uint8)
     neu = np.array(angleichen.nur_feines(Image.fromarray(hart), Image.fromarray(vorher), None, np.ones((200, 200), np.float32)))
     assert np.abs(neu.mean((0, 1)) - (150, 110, 90)).max() < 2 and neu.std((0, 1)).min() > 5
+
+
+def test_auflegen_behaelt_das_gesicht_von_vorn_ohne_dunklen_saum():
+    kopf = np.zeros((200, 160), np.uint8)
+    kopf[20:180, 40:120] = 255
+    treu = np.zeros((200, 160), np.float32)
+    treu[40:160, 40:90] = 1  # reicht bis an den Umriss
+    front = np.full((200, 160, 3), 56, np.uint8)
+    front[kopf > 0] = (200, 150, 120)
+    ki = np.full((200, 160, 3), 149, np.uint8)
+    neu = np.array(angleichen.auflegen(*map(Image.fromarray, (ki, front)), treu, Image.fromarray(kopf)))
+    assert np.abs(neu[100, 60].astype(int) - (200, 150, 120)).max() <= 2
+    assert (neu[:, :40] == 149).all() and (neu[:, 110:] == 149).all()
+
+
+def test_ohne_borsten_laesst_nur_den_bartschatten():
+    haut = np.zeros((400, 400), np.float32)
+    haut[:, :300] = 1
+    bild = np.full((400, 400, 3), (190, 140, 110), np.uint8)
+    bild[200:] = (140, 105, 90)  # weicher Schatten
+    bild[50:60, 100:102] = bild[50:60, 350:352] = 40
+    neu = np.array(angleichen.ohne_borsten(Image.fromarray(bild), haut, 1.0)).astype(int)
+    assert neu[55, 100:102].min() > 90 and neu[55, 350:352].max() == 40
+    assert np.abs(neu[300, 50] - (140, 105, 90)).max() <= 1
+
+
+def test_glatte_wange_hellt_nur_neben_dem_haar_auf():
+    haar = np.zeros((560, 896), np.float32)
+    haar[:, :200] = 1
+    start = np.full((560, 896, 3), (190, 140, 110), np.uint8)
+    bild = start.copy()
+    bild[270:290, 250:270] = bild[270:290, 700:720] = 90
+    neu = np.array(angleichen.glatte_wange(
+        *map(Image.fromarray, (bild, start)), 1 - haar, haar, Image.new("L", (896, 560), 200), 1.0)).astype(int)
+    assert neu[280, 260].min() > 100 and np.abs(neu[280, 260] - (190, 140, 110)).max() < 12
+    assert (neu[280, 710] == 90).all() and np.abs(neu[100, 400] - (190, 140, 110)).max() <= 1
+
+
+def test_glanzlicht_auf_heller_haut_ist_kein_saum():
+    haut = np.zeros((200, 200), np.float32)
+    haut[:, 100:] = 1
+    bild = np.full((200, 200, 3), (149, 145, 139), np.uint8)
+    bild[:, 100:] = (200, 160, 135)
+    bild[80:120, 100:103] = 230
+    neu = np.array(angleichen.ohne_saum(Image.fromarray(bild), haut, haut, (149, 145, 139))).astype(int)
+    assert neu[85:115, 101:103].min() > 200
