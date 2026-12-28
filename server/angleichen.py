@@ -431,6 +431,24 @@ def hautton(
     return Image.fromarray((bild * faktor ** deckung - 1).clip(0, 255).round().astype(np.uint8))
 
 
+def hals(ki: Image.Image, punkte: np.ndarray, haut: np.ndarray) -> Image.Image:
+    """Nimmt Hals und Ohren den Orangestich: Sie werden höchstens wenig bunter als die Wangen. Helligkeit und Schatten bleiben."""
+    breite = float(np.ptp(punkte[SCHLAEFEN, 0]))
+    if frontal(punkte) < -0.1 or breite < 50:
+        return ki
+    vorher = _lab(ki)
+    r = max(2, round(0.06 * breite))
+    orte = punkte[[50, 280, 117, 346]].round().astype(int).clip(r, None)
+    wange = np.median(np.concatenate([vorher[y - r:y + r, x - r:x + r, 1:].reshape(-1, 2) for x, y in orte]), 0)
+    gesicht = np.zeros(haut.shape[:2], np.uint8)
+    cv2.fillConvexPoly(gesicht, cv2.convexHull(punkte.round().astype(np.int32)), 1)
+    wo = cv2.GaussianBlur(haut * (1 - gesicht), (0, 0), 0.02 * breite)
+    farbe = _verwischt(vorher[..., 1:], np.maximum(haut * (1 - gesicht), 1e-4), 0.03 * breite)
+    nachher = vorher.copy()
+    nachher[..., 1:] += np.minimum(1.2 * np.maximum(wange, 0) - farbe, 0)
+    return _uebernimm(vorher, nachher, wo)
+
+
 def _freie_haut(punkte: np.ndarray, haut: np.ndarray) -> np.ndarray:
     """Maske der Haut ohne Augen, Brauen und Lippen."""
     breite = max(float(np.ptp(punkte[SCHLAEFEN, 0])), 1.0)
@@ -441,6 +459,14 @@ def _freie_haut(punkte: np.ndarray, haut: np.ndarray) -> np.ndarray:
     # Am Rand der Haut liegen einzelne Haare, die sollen nicht mit verschwinden.
     innen = cv2.erode(haut, np.ones((2 * round(0.015 * breite) + 1,) * 2, np.uint8))
     return cv2.GaussianBlur(innen * (1 - frei), (0, 0), max(0.01 * breite, 0.5))
+
+
+def augen_und_zaehne(punkte: np.ndarray, form: tuple[int, int]) -> np.ndarray:
+    """Maske der Augen zwischen den Lidern und des offenen Mundes, `punkte` in der Größe `form`."""
+    wo = np.zeros(form, np.float32)
+    for ecken in (*AUGEN, MUNDHOEHLE):
+        cv2.fillPoly(wo, [punkte[ecken].round().astype(np.int32)], 1)
+    return wo
 
 
 def poren(ki: Image.Image, punkte: np.ndarray, haut: np.ndarray, staerke: float) -> Image.Image:
@@ -503,14 +529,6 @@ def nur_feines(ki: Image.Image, vorher: Image.Image, punkte: np.ndarray | None, 
         wo = _freie_haut(punkte, haut)[..., None]
         neu += (np.clip(neu, alt - 14, alt + 14) - neu) * wo
     return Image.fromarray(neu.clip(0, 255).round().astype(np.uint8))
-
-
-def schaerfe(ki: Image.Image, staerke: float) -> Image.Image:
-    """Hebt feine Einzelheiten wie Wimpern, Haare und Poren hervor, ohne helle Säume an harten Kanten."""
-    bild = np.array(ki.convert("RGB")).astype(np.float32)
-    hell = bild.mean(-1)
-    fein = hell - cv2.GaussianBlur(hell, (0, 0), 1.2 * bild.shape[1] / 1152)
-    return Image.fromarray((bild + staerke * np.clip(fein, -14, 10)[..., None]).clip(0, 255).round().astype(np.uint8))
 
 
 def freistellen(

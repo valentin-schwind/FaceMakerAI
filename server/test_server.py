@@ -372,14 +372,20 @@ def test_fototext_beschreibt_echte_haut_und_behaelt_die_merkmale():
     satz, _ = beschreibungen({**STANDARD, "faceGender": 1, "expression": 0.6})[0]
     foto = fototext(satz)
     assert foto.startswith("RAW photo") and "30 year old" in foto and "pores" in foto
-    assert "sad" in foto and "eyes" in foto and "background" not in foto and "clean-shaven" not in foto
+    assert "sad" in foto and "eyes" in foto and "dark grey background" not in foto and "clean-shaven" not in foto
 
 
-def test_schaerfe_hebt_kanten_hervor_ohne_glatte_flaechen_zu_aendern():
-    bild = np.full((40, 1152, 3), 120, np.uint8)
-    bild[:, 576:] = 140
-    neu = np.array(angleichen.schaerfe(Image.fromarray(bild), 1.0)).astype(int)
-    assert np.ptp(neu[20]) > 20 and np.all(neu[:, :500] == 120)
+def test_hals_wird_nicht_bunter_als_die_wangen():
+    punkte = np.zeros((478, 2), np.float32)
+    winkel = np.linspace(0, 2 * np.pi, 478)
+    punkte[:] = np.stack([200 + 90 * np.cos(winkel), 160 + 110 * np.sin(winkel)], -1)
+    punkte[angleichen.SCHLAEFEN] = [[110, 150], [290, 150]]
+    punkte[[50, 280, 117, 346]] = [[150, 170], [250, 170], [150, 160], [250, 160]]
+    bild = np.full((400, 400, 3), (200, 160, 140), np.uint8)
+    bild[300:] = (170, 100, 50)
+    neu = np.array(angleichen.hals(Image.fromarray(bild), punkte, np.ones((400, 400), np.float32))).astype(int)
+    assert np.ptp(neu[360, 200]) < 80 and abs(neu[360, 200].mean() - 107) < 15  # weniger bunt, aber nicht heller
+    assert np.abs(neu[160, 200] - (200, 160, 140)).max() <= 2
 
 
 def test_nur_feines_behaelt_licht_und_farbe():

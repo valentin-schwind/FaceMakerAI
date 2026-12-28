@@ -62,7 +62,10 @@ Die Seite schickt das gerenderte Gesicht und seine Tiefenkarte an den Server. St
 macht daraus in sechs Schritten ein Porträt mit 640 × 800 Punkten. Es trifft Form, Alter und Ausdruck, malt Haut und Haare aber zu
 glatt. Deshalb malt ein zweites Modell (Realistic Vision, auf Grundlage von Stable Diffusion 1.5) das Bild von vorn wie auf einem
 Foto nach, erst in derselben Größe, dann mit 1152 × 1440 Punkten. Der Regler „Details“ sagt, wie frei es dabei ist: Links bleibt
-die glatte Haut des ersten Modells, in der Mitte steht das Foto, rechts kommen Poren und feinste Haare dazu. Offenes Haar beginnt
+die glatte Haut des ersten Modells, rechts sieht das Gesicht aus wie auf einem unbearbeiteten Foto. Dafür arbeitet das zweite
+Modell ohne Schnellverfahren, mit echter Führung und einem Gegentext (`GEGENTEXT`), und zeichnet im letzten Drittel frei, ohne
+Tiefe und Kanten. Von der Mitte nach rechts wird außerdem der Hintergrund hell wie die Wand eines Fotostudios, in den Vorlagen und auf
+der Seite, denn davor malt es Licht und Haut am natürlichsten. Offenes Haar beginnt
 in beiden Modellen einige Schritte später als das Gesicht, sonst wird die Frisur schmaler als eingestellt. Die Tiefenkarte hält die Kopfform fest, die Kanten
 des Renderings Mund, Brauen und Lider. Alle Merkmale stehen zusätzlich in einem Satz. Zwischen zwei Stufen eines Reglers
 werden die Textvektoren gemischt, so ändert sich das Bild stufenlos (`beschreibungen` in `server/bildmodell.py`). Nahe den
@@ -106,7 +109,8 @@ Zonen, je weiter der Regler von der Mitte weg steht, desto stärker (`relief`).
 
 Die Hautfarbe übernahm das Bildmodell kaum, fast jede Haut wurde hell und rosig. Der Server bringt sie deshalb nach jedem
 Durchgang auf die Farbe des Renderings (`hautton`). Eine Kurve hebt dabei die Helligkeit, denn im Foto ist Haut heller.
-Der Regler „Details“ glättet Poren oder hebt sie hervor (`poren`) und steht zusätzlich im Text.
+Der Regler „Details“ glättet Poren oder hebt sie hervor (`poren`) und steht zusätzlich im Text. Hals und Ohren malt das Fotomodell gern
+orange, sie werden höchstens wenig bunter als die Wangen (`hals`).
 
 Das Bildmodell passt die Brauen gern den Haaren an. Der Server bringt sie danach auf die Farbe des 3D-Modells, gemessen an
 der Haut um sie herum (`brauenfarbe` in `server/angleichen.py`). Männern ohne Bart zeichnet das Modell gern Stoppeln, die nimmt der
@@ -172,4 +176,4 @@ Die Reglerwerte heißen wie im alten Datensatz und haben denselben Bereich von 0
 Modelle und Texturen stammen aus dem alten FaceMaker (GPL v2), die neuen Hautebenen aus `tools/haut_ebenen.py`. Die Schrift Figtree steht unter der SIL Open
 Font License, das Bildmodell RealVisXL unter der CreativeML OpenRAIL++-M, das Steuernetz (xinsir ControlNet Union) unter Apache 2.0
 und der Bilddecoder (sdxl-vae-fp16-fix) unter MIT. Das Fotomodell (Realistic Vision 5.1) steht unter der
-CreativeML OpenRAIL-M, seine Steuernetze (ControlNet 1.1) stehen unter der OpenRAIL-Lizenz, sein Bilddecoder (sd-vae-ft-mse) unter MIT, die LCM-LoRA unter der OpenRAIL++-M.
+CreativeML OpenRAIL-M, seine Steuernetze (ControlNet 1.1) stehen unter der OpenRAIL-Lizenz, sein Bilddecoder (sd-vae-ft-mse) unter MIT.
