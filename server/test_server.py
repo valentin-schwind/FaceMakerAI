@@ -388,6 +388,16 @@ def test_hals_wird_nicht_bunter_als_die_wangen():
     assert np.abs(neu[160, 200] - (200, 160, 140)).max() <= 2
 
 
+def test_ohne_saum_faerbt_nur_den_hellen_rand_der_haut():
+    haut = np.zeros((200, 200), np.float32)
+    haut[:, 100:] = 1
+    bild = np.full((200, 200, 3), (149, 145, 139), np.uint8)
+    bild[:, 98:100] = 220
+    bild[:, 100:] = (120, 80, 60)
+    neu = np.array(angleichen.ohne_saum(Image.fromarray(bild), haut, haut, (149, 145, 139))).astype(int)
+    assert neu[:, 98:100].max() < 175 and np.abs(neu[:, 110:] - (120, 80, 60)).max() == 0
+
+
 def test_nur_feines_behaelt_licht_und_farbe():
     zufall = np.random.default_rng(0)
     vorher = np.full((200, 200, 3), (150, 110, 90), np.uint8)

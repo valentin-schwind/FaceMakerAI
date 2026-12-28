@@ -687,6 +687,9 @@ class Bildmodell:
         if stoff is not None:
             stoff = lies(stoff, "L")
             ki = angleichen.stoff(ki, rendering, stoff)
+        if details > 0.5 and not seite:
+            kopf = (np.array(umriss.convert("L")) > 2).astype(np.float32)
+            ki = angleichen.ohne_saum(ki, kopf if maske is None else np.maximum(kopf, maske), haut, wand)
         ki = angleichen.freistellen(
             ki, umriss, maske, gekaemmt, None if stoff is None else np.array(stoff).astype(np.float32) / 255,
             dicht_bis, None if seite else entwurf)

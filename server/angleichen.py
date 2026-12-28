@@ -551,6 +551,19 @@ def nur_feines(ki: Image.Image, vorher: Image.Image, punkte: np.ndarray | None, 
     return Image.fromarray(neu.clip(0, 255).round().astype(np.uint8))
 
 
+def ohne_saum(ki: Image.Image, kopf: np.ndarray, haut: np.ndarray, wand: tuple[int, int, int]) -> Image.Image:
+    """Vor heller Wand setzt das Fotomodell um dunkle Haut einen feinen hellen Saum, er bekommt hier die Farbe der Wand.
+
+    `kopf` ist der ganze Umriss mit Haaren und Pullover. Außerhalb wird die Wand gleich mit eingeebnet.
+    """
+    bild = np.array(ki.convert("RGB")).astype(np.float32)
+    kern = np.ones((2 * round(0.012 * ki.width) + 1,) * 2, np.uint8)
+    rand = np.maximum(cv2.dilate(haut, kern) - cv2.erode(haut, kern), 1 - cv2.dilate(kopf, kern))
+    heller = np.clip((bild.min(-1) - np.mean(wand) + 4) / 8, 0, 1)  # so hell und zugleich farblos ist dort keine Haut
+    wo = cv2.GaussianBlur((rand > 0.5) * heller, (0, 0), 0.7)[..., None]
+    return Image.fromarray((bild + (np.array(wand) - bild) * wo).round().astype(np.uint8))
+
+
 def freistellen(
     ki: Image.Image, tiefe: Image.Image, haare: np.ndarray | None = None, anliegend: np.ndarray | None = None,
     stoff: np.ndarray | None = None, dicht_bis: float = 0, vorher: Image.Image | None = None,
